@@ -402,3 +402,19 @@ END $$;
 DROP TRIGGER IF EXISTS activity_log_no_change ON activity_log;
 CREATE TRIGGER activity_log_no_change BEFORE UPDATE OR DELETE ON activity_log
   FOR EACH ROW EXECUTE FUNCTION activity_log_append_only();
+
+-- ───────────── Master Dashboard controls ─────────────
+-- Customers can be blocked by the admin (fake orders, abuse).
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'blocked'));
+
+-- App-wide on/off switches.
+CREATE TABLE IF NOT EXISTS app_settings (
+  key        TEXT PRIMARY KEY CHECK (key IN ('merchant_signups', 'delivery_signups', 'customer_ordering',
+                                             'cash_on_delivery', 'ai_product_scan', 'maintenance_mode')),
+  enabled    BOOLEAN NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO app_settings (key, enabled) VALUES
+  ('merchant_signups', TRUE), ('delivery_signups', TRUE), ('customer_ordering', TRUE),
+  ('cash_on_delivery', TRUE), ('ai_product_scan', TRUE), ('maintenance_mode', FALSE)
+ON CONFLICT (key) DO NOTHING;

@@ -6,6 +6,7 @@ import { accountAuth } from '../auth.js';
 import { randomToken, last4 } from '../security.js';
 import { str, int, num, oneOf, bool, phone, coords, date, id, paramId } from '../validate.js';
 import { assertOwnFile } from './files.js';
+import { merchantContext, need, ownerOnly, logActivity, diff, requireSetting } from '../control.js';
 
 const newPickupCode = () => randomToken(12);
 const newTrackingCode = () => randomToken(6).toUpperCase().replace(/[^A-Z0-9]/g, 'X');
@@ -16,9 +17,12 @@ export function publicMerchant(m) {
   return rest;
 }
 
-async function loadMerchant(db, accountId, { lock = false } = {}) {
+/** The shop this request acts for: the owner's own shop, or the shop a sub-account belongs to. */
+async function loadMerchant(db, req, { lock = false } = {}) {
+  const merchantId = req.ctx?.merchantId;
+  if (!merchantId) throw conflict('Set up your shop first');
   const { rows: [m] } = await db.query(
-    `SELECT * FROM merchants WHERE account_id = $1 ${lock ? 'FOR UPDATE' : ''}`, [accountId]);
+    `SELECT * FROM merchants WHERE id = $1 ${lock ? 'FOR UPDATE' : ''}`, [merchantId]);
   if (!m) throw conflict('Set up your shop first');
   return m;
 }
@@ -49,15 +53,23 @@ async function restockOrder(db, orderId) {
 
 export function merchantRouter({ pool, cipher }) {
   const r = Router();
-  r.use(accountAuth(pool, ['merchant']));
+  r.use(accountAuth(pool, ['merchant', 'staff']));
+  r.use(merchantContext(pool));
   const me = (req) => ({ accountId: req.account.id });
+
+  // Who am I in this shop? The app uses this to show or hide buttons.
+  r.get('/me', ah(async (req, res) => {
+    res.json({ is_owner: req.ctx.isOwner, merchant_id: req.ctx.merchantId, actor: req.ctx.actorName,
+      access: req.ctx.isOwner ? 'all' : req.ctx.access,
+      refund_limit_cents: req.ctx.isOwner ? null : req.ctx.refundLimitCents });
+  }));
 
   // ───────────── Shop ─────────────
   r.get('/shop', ah(async (req, res) => {
-    res.json({ shop: publicMerchant(await loadMerchant(pool, req.account.id)) });
+    res.json({ shop: publicMerchant(await loadMerchant(pool, req)) });
   }));
 
-  r.put('/shop', ah(async (req, res) => {
+  r.put('/shop', ownerOnly, ah(async (req, res) => {
     const b = req.body || {};
     const name = str(b, 'name', { required: true, max: 120 });
     const handle = str(b, 'handle', { required: true, min: 3, max: 32, lower: true, pattern: /^[a-z0-9_]+$/ });
@@ -78,19 +90,26 @@ export function merchantRouter({ pool, cipher }) {
        RETURNING *`,
       [req.account.id, handle, name, description, category, logo, fee, tz, newPickupCode()],
     );
+    const isNew = !req.ctx.merchantId;
+    if (isNew) await createPresetRoles(pool, m.id, req.account.id);
+    await logActivity(pool, req, { merchantId: m.id, category: 'settings', action: isNew ? 'shop.created' : 'shop.updated',
+      entityType: 'merchant', entityId: m.id, summary: isNew ? `Created shop ${m.name}` : `Updated shop details`,
+      changes: { name: { to: name }, handle: { to: handle } } });
     res.json({ shop: publicMerchant(m) });
   }));
 
-  r.patch('/shop/open', ah(async (req, res) => {
+  r.patch('/shop/open', need('shop_settings', 'edit'), ah(async (req, res) => {
     const open = bool(req.body, 'is_open');
     if (open === null) throw bad('is_open is required');
+    const m0 = await loadMerchant(pool, req);
     const { rows: [m] } = await pool.query(
-      'UPDATE merchants SET is_open = $2, updated_at = now() WHERE account_id = $1 RETURNING *', [req.account.id, open]);
-    if (!m) throw conflict('Set up your shop first');
+      'UPDATE merchants SET is_open = $2, updated_at = now() WHERE id = $1 RETURNING *', [m0.id, open]);
+    await logActivity(pool, req, { category: 'settings', action: 'shop.open_changed', entityType: 'merchant', entityId: m.id,
+      summary: open ? 'Opened the shop' : 'Closed the shop', changes: { is_open: { from: m0.is_open, to: open } } });
     res.json({ shop: publicMerchant(m) });
   }));
 
-  r.post('/shop/pickup-code/rotate', ah(async (req, res) => {
+  r.post('/shop/pickup-code/rotate', ownerOnly, ah(async (req, res) => {
     const { rows: [m] } = await pool.query(
       'UPDATE merchants SET pickup_code = $2, updated_at = now() WHERE account_id = $1 RETURNING pickup_code',
       [req.account.id, newPickupCode()]);
@@ -99,7 +118,7 @@ export function merchantRouter({ pool, cipher }) {
   }));
 
   // ───────────── Verification: license photo + shop GPS + company registration (+ payout) ─────────────
-  r.put('/verification', ah(async (req, res) => {
+  r.put('/verification', ownerOnly, ah(async (req, res) => {
     const b = req.body || {};
     const owner = me(req);
     const licenseNumber = str(b, 'license_number', { required: true, max: 60 });
@@ -128,22 +147,24 @@ export function merchantRouter({ pool, cipher }) {
         payoutProvider, cipher.encrypt(payoutAccount), last4(payoutAccount)],
     );
     if (!m) {
-      await loadMerchant(pool, req.account.id); // throws "set up your shop first" if missing
+      await loadMerchant(pool, req); // throws "set up your shop first" if missing
       throw conflict('Your shop is already verified — contact support to change verified details');
     }
+    await logActivity(pool, req, { category: 'account', action: 'verification.submitted', entityType: 'merchant', entityId: m.id,
+      summary: 'Sent license, registration, shop location and payout details for review' });
     res.json({ shop: publicMerchant(m) });
   }));
 
   // ───────────── Products ─────────────
   r.get('/products', ah(async (req, res) => {
-    const m = await loadMerchant(pool, req.account.id);
+    const m = await loadMerchant(pool, req);
     const { rows } = await pool.query('SELECT * FROM products WHERE merchant_id = $1 ORDER BY created_at DESC', [m.id]);
     res.json({ products: rows });
   }));
 
   r.post('/products', ah(async (req, res) => {
     const b = req.body || {};
-    const m = await loadMerchant(pool, req.account.id);
+    const m = await loadMerchant(pool, req);
     const name = str(b, 'name', { required: true, max: 200 });
     let sku = str(b, 'sku', { min: 2, max: 40, upper: true, pattern: /^[A-Z0-9-]+$/ });
     let skuSource = oneOf(b, 'sku_source', ['detected', 'custom'], { def: 'custom' });
@@ -189,7 +210,7 @@ export function merchantRouter({ pool, cipher }) {
 
   r.patch('/products/:id', ah(async (req, res) => {
     const b = req.body || {};
-    const m = await loadMerchant(pool, req.account.id);
+    const m = await loadMerchant(pool, req);
     const productId = paramId(req.params.id);
     const fields = {
       name: str(b, 'name', { max: 200 }),
@@ -212,7 +233,7 @@ export function merchantRouter({ pool, cipher }) {
 
   // ───────────── Orders (with the customer's comment) ─────────────
   r.get('/orders', ah(async (req, res) => {
-    const m = await loadMerchant(pool, req.account.id);
+    const m = await loadMerchant(pool, req);
     const status = oneOf(req.query, 'status',
       ['placed', 'confirmed', 'out_for_delivery', 'delivered', 'cancelled', 'returned']);
     const { rows } = await pool.query(
@@ -232,7 +253,7 @@ export function merchantRouter({ pool, cipher }) {
     const orderId = paramId(req.params.id);
     const next = oneOf(req.body, 'status', ['confirmed', 'cancelled'], { required: true });
     const order = await withTx(pool, async (c) => {
-      const m = await loadMerchant(c, req.account.id);
+      const m = await loadMerchant(c, req);
       const { rows: [o] } = await c.query(
         'SELECT * FROM orders WHERE id = $1 AND merchant_id = $2 FOR UPDATE', [orderId, m.id]);
       if (!o) throw notFound('Order not found');
@@ -261,7 +282,7 @@ export function merchantRouter({ pool, cipher }) {
     const merchantNote = str(b, 'merchant_note', { max: 1000 });
 
     const delivery = await withTx(pool, async (c) => {
-      const m = await loadMerchant(c, req.account.id);
+      const m = await loadMerchant(c, req);
       requireApproved(m);
       let d;
       if (orderId) {
@@ -304,7 +325,7 @@ export function merchantRouter({ pool, cipher }) {
   }));
 
   r.get('/deliveries', ah(async (req, res) => {
-    const m = await loadMerchant(pool, req.account.id);
+    const m = await loadMerchant(pool, req);
     const filter = oneOf(req.query, 'filter', ['active', 'done', 'all'], { def: 'all' });
     const { rows } = await pool.query(
       `SELECT d.*, a.full_name AS delivery_partner_name, a.phone AS delivery_partner_phone
@@ -322,7 +343,7 @@ export function merchantRouter({ pool, cipher }) {
   }));
 
   r.get('/deliveries/:id', ah(async (req, res) => {
-    const m = await loadMerchant(pool, req.account.id);
+    const m = await loadMerchant(pool, req);
     const deliveryId = paramId(req.params.id);
     const { rows: [d] } = await pool.query(
       `SELECT d.*, a.full_name AS delivery_partner_name, a.phone AS delivery_partner_phone
@@ -338,7 +359,7 @@ export function merchantRouter({ pool, cipher }) {
   }));
 
   r.post('/deliveries/:id/comments', ah(async (req, res) => {
-    const m = await loadMerchant(pool, req.account.id);
+    const m = await loadMerchant(pool, req);
     const deliveryId = paramId(req.params.id);
     const body = str(req.body, 'body', { required: true, max: 1000 });
     const { rows: [cm] } = await pool.query(
@@ -352,7 +373,7 @@ export function merchantRouter({ pool, cipher }) {
 
   // ───────────── Returns from customers ─────────────
   r.get('/returns', ah(async (req, res) => {
-    const m = await loadMerchant(pool, req.account.id);
+    const m = await loadMerchant(pool, req);
     const status = oneOf(req.query, 'status', ['requested', 'approved', 'rejected', 'refunded']);
     const { rows } = await pool.query(
       `SELECT rt.*, o.contact_name AS customer_name, i.product_name, i.quantity
@@ -367,7 +388,7 @@ export function merchantRouter({ pool, cipher }) {
     const returnId = paramId(req.params.id);
     const decision = oneOf(req.body, 'decision', ['approve', 'reject'], { required: true });
     const restock = bool(req.body, 'restock');
-    const m = await loadMerchant(pool, req.account.id);
+    const m = await loadMerchant(pool, req);
     const { rows: [rt] } = await pool.query(
       `UPDATE returns SET status = $3, restock = COALESCE($4, restock), decided_at = now()
         WHERE id = $1 AND merchant_id = $2 AND status = 'requested' RETURNING *`,
@@ -380,7 +401,7 @@ export function merchantRouter({ pool, cipher }) {
   r.post('/returns/:id/refund', ah(async (req, res) => {
     const returnId = paramId(req.params.id);
     const rt = await withTx(pool, async (c) => {
-      const m = await loadMerchant(c, req.account.id);
+      const m = await loadMerchant(c, req);
       const { rows: [x] } = await c.query(
         `UPDATE returns SET status = 'refunded', refunded_at = now()
           WHERE id = $1 AND merchant_id = $2 AND status = 'approved' RETURNING *`, [returnId, m.id]);
@@ -402,7 +423,7 @@ export function merchantRouter({ pool, cipher }) {
 
   // ───────────── Cash / parcel handbacks from delivery partners ─────────────
   r.get('/handbacks', ah(async (req, res) => {
-    const m = await loadMerchant(pool, req.account.id);
+    const m = await loadMerchant(pool, req);
     const { rows } = await pool.query(
       `SELECT h.*, a.full_name AS delivery_partner_name,
               (SELECT json_agg(json_build_object('delivery_id', d.id, 'status', d.status,
@@ -420,7 +441,7 @@ export function merchantRouter({ pool, cipher }) {
     const received = int(req.body, 'cash_received_cents', { required: true, min: 0, max: 100_000_000 });
     const note = str(req.body, 'note', { max: 1000 });
     const result = await withTx(pool, async (c) => {
-      const m = await loadMerchant(c, req.account.id);
+      const m = await loadMerchant(c, req);
       const { rows: [h] } = await c.query(
         `SELECT h.*, dp.account_id AS partner_account_id FROM handbacks h
            JOIN delivery_partners dp ON dp.id = h.delivery_partner_id
@@ -458,7 +479,7 @@ export function merchantRouter({ pool, cipher }) {
 
   // ───────────── End-of-day report ─────────────
   r.get('/reports/daily', ah(async (req, res) => {
-    const m = await loadMerchant(pool, req.account.id);
+    const m = await loadMerchant(pool, req);
     const tz = m.timezone;
     const day = date(req.query, 'date')
       ?? (await pool.query('SELECT (now() AT TIME ZONE $1)::date::text AS d', [tz])).rows[0].d;
