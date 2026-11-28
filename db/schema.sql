@@ -1308,15 +1308,26 @@ ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_table_same_shop;
 ALTER TABLE orders ADD CONSTRAINT orders_table_same_shop FOREIGN KEY (table_id, merchant_id) REFERENCES dining_tables (id, merchant_id);
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_session_same_table;
 ALTER TABLE orders ADD CONSTRAINT orders_session_same_table FOREIGN KEY (dining_session_id, table_id) REFERENCES dining_sessions (id, table_id);
+-- Takeaway: order ahead, pick up at the counter with a short code (A31) on the chosen day and time.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS pickup_at TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS pickup_day DATE;                       -- in the shop's time zone; codes restart each day
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS pickup_code TEXT CHECK (pickup_code ~ '^[A-Z][0-9]{2,4}$');
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS ready_at TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS picked_up_at TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS counter_paid_method TEXT CHECK (counter_paid_method IN ('cash', 'bank', 'credit'));
+CREATE UNIQUE INDEX IF NOT EXISTS orders_pickup_code_per_day ON orders (merchant_id, pickup_day, pickup_code) WHERE pickup_code IS NOT NULL;
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_type_fields;
 ALTER TABLE orders ADD CONSTRAINT orders_type_fields CHECK (CASE order_type
   WHEN 'delivery' THEN contact_name IS NOT NULL AND contact_phone IS NOT NULL AND address_text IS NOT NULL
-                       AND delivery_window IS NOT NULL AND table_id IS NULL
-  WHEN 'dine_in'  THEN table_id IS NOT NULL AND dining_session_id IS NOT NULL AND NOT is_wholesale
-  ELSE table_id IS NULL AND contact_name IS NOT NULL END);
+                       AND delivery_window IS NOT NULL AND table_id IS NULL AND pickup_at IS NULL
+  WHEN 'dine_in'  THEN table_id IS NOT NULL AND dining_session_id IS NOT NULL AND NOT is_wholesale AND pickup_at IS NULL
+  ELSE table_id IS NULL AND contact_name IS NOT NULL AND pickup_at IS NOT NULL AND pickup_code IS NOT NULL END);
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
 ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN
-  ('placed', 'confirmed', 'preparing', 'ready', 'served', 'out_for_delivery', 'delivered', 'cancelled', 'returned'));
+  ('placed', 'confirmed', 'preparing', 'ready', 'served', 'picked_up', 'out_for_delivery', 'delivered', 'cancelled', 'returned'));
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_picked_up_fields;
+ALTER TABLE orders ADD CONSTRAINT orders_picked_up_fields CHECK ((status = 'picked_up') = (picked_up_at IS NOT NULL)
+  AND (status <> 'picked_up' OR payment_method <> 'pay_at_counter' OR counter_paid_method IS NOT NULL));   -- counter orders record how they paid
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_method_check;
 ALTER TABLE orders ADD CONSTRAINT orders_payment_method_check CHECK (payment_method IN ('cod', 'prepaid', 'pay_at_counter'));
 CREATE INDEX IF NOT EXISTS orders_dining_session ON orders (dining_session_id);
@@ -1845,7 +1856,7 @@ CREATE OR REPLACE VIEW product_sales_lines AS
            WHEN 'credit' THEN 'credit'
            WHEN 'prepaid' THEN 'bank'
            WHEN 'cod' THEN CASE d.cod_method WHEN 'cash' THEN 'cash' WHEN 'transfer' THEN 'bank' WHEN 'wallet' THEN 'bank' ELSE 'unpaid' END
-           ELSE COALESCE(ds.paid_method, 'unpaid') END AS pay_type,
+           ELSE COALESCE(ds.paid_method, o.counter_paid_method, 'unpaid') END AS pay_type,
          (o.payment_method = 'credit' AND o.credit_settled_at IS NULL) AS credit_open,
          'app'::text AS channel, o.id AS ref_id
     FROM order_items i JOIN orders o ON o.id = i.order_id
@@ -1887,3 +1898,28 @@ CREATE OR REPLACE VIEW credit_outstanding AS
          s.sold_at, s.credit_due_date, (s.credit_due_date < current_date)
     FROM offline_sales s
    WHERE s.payment_method = 'credit' AND s.credit_settled_at IS NULL;
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- v10 · Takeaway for cafés & restaurants: order ahead, pickup time, pickup code (A31) per shop per day.
+-- ═════════════════════════════════════════════════════════════════════════════
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS takeaway_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS prep_minutes INTEGER NOT NULL DEFAULT 15 CHECK (prep_minutes BETWEEN 1 AND 240);
+
+-- The database gives each takeaway its pickup day (shop time zone) and the next free code that day: A01, A02 … A99, B01 …
+CREATE OR REPLACE FUNCTION takeaway_pickup_code() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE tz TEXT; n INTEGER;
+BEGIN
+  IF NEW.order_type <> 'takeaway' THEN RETURN NEW; END IF;
+  IF NEW.pickup_at IS NULL THEN RAISE EXCEPTION 'takeaway orders need a pickup time'; END IF;
+  SELECT timezone INTO tz FROM merchants WHERE id = NEW.merchant_id;
+  NEW.pickup_day := (NEW.pickup_at AT TIME ZONE tz)::date;
+  IF NEW.pickup_code IS NULL THEN
+    PERFORM pg_advisory_xact_lock(NEW.merchant_id);                 -- two orders at the same moment get different codes
+    SELECT COUNT(*) INTO n FROM orders WHERE merchant_id = NEW.merchant_id AND pickup_day = NEW.pickup_day AND pickup_code IS NOT NULL;
+    NEW.pickup_code := chr(65 + (n / 99) % 26) || lpad(((n % 99) + 1)::text, 2, '0');
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS orders_takeaway_code ON orders;
+CREATE TRIGGER orders_takeaway_code BEFORE INSERT ON orders FOR EACH ROW EXECUTE FUNCTION takeaway_pickup_code();
+CREATE INDEX IF NOT EXISTS orders_takeaway_queue ON orders (merchant_id, pickup_day, status) WHERE order_type = 'takeaway';

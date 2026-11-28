@@ -12,6 +12,7 @@ import { adminReportsRouter, publicReportsRouter } from './routes/reports.js';
 import { adminSalesRouter } from './routes/adminSales.js';
 import { merchantInventoryRouter } from './routes/inventory.js';
 import { adminLiveRouter } from './routes/adminLive.js';
+import { customerTakeawayRouter, merchantTakeawayRouter } from './routes/takeaway.js';
 
 /**
  * @param {object} deps
@@ -62,6 +63,7 @@ export function createApp({ pool, config, sendOtp }) {
   app.use('/api/accounts', accountsRouter(ctx));
   app.use('/api/merchant/tables', merchantTablesRouter(ctx));   // café & restaurant tables + QR codes
   app.use('/api/merchant/inventory', merchantInventoryRouter(ctx)); // stock control, turnover, ranking
+  app.use('/api/merchant/takeaway', merchantTakeawayRouter(ctx));   // café takeaway queue
   app.use('/api/merchant', merchantRouter(ctx));
   app.use('/api/delivery', deliveryRouter(ctx));
   app.use('/api/admin/reports', adminReportsRouter(ctx));        // transaction reports for authorities
@@ -71,6 +73,7 @@ export function createApp({ pool, config, sendOtp }) {
   app.use('/api', filesRouter(ctx));
   app.use('/api/reports', publicReportsRouter(ctx));             // QR on a printed report: genuine?
   app.use('/api/tables', customerTablesRouter(ctx));            // guests ordering from a table QR
+  app.use('/api', customerTakeawayRouter(ctx));                 // takeaway: order ahead, pick up with a code
   app.use('/api', customerRouter(ctx));
 
   app.use((_req, res) => res.status(404).json({ error: 'Not found' }));
