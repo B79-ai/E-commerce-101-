@@ -30,7 +30,7 @@ const IN_RANGE = `(t.sold_at AT TIME ZONE $3)::date BETWEEN $1::date AND $2::dat
 
 async function totals(db, from, to, tz, merchantId) {
   const { rows: [r] } = await db.query(
-    `SELECT COUNT(*)::int AS transactions, COALESCE(SUM(units), 0)::bigint AS volume, COALESCE(SUM(amount_cents), 0)::bigint AS amount,
+    `SELECT COUNT(*)::int AS transactions, COALESCE(SUM(units), 0)::numeric AS volume, COALESCE(SUM(amount_cents), 0)::bigint AS amount,
             COALESCE(SUM(fee_cents), 0)::bigint AS delivery_fees, COUNT(DISTINCT merchant_id)::int AS active_merchants,
             COALESCE(SUM(amount_cents) FILTER (WHERE channel = 'walk_in'), 0)::bigint AS walk_in_amount
        FROM sales_transactions t WHERE ${IN_RANGE}`, [from, to, tz, merchantId]);
@@ -43,7 +43,7 @@ export async function salesSummary(db, { from, to, prevFrom, prevTo, days }, tz,
   const { rows: merchants } = await db.query(
     `WITH s AS (
        SELECT t.merchant_id,
-              COUNT(*)::int AS transactions, SUM(t.units)::bigint AS volume, SUM(t.amount_cents)::bigint AS amount,
+              COUNT(*)::int AS transactions, SUM(t.units)::numeric AS volume, SUM(t.amount_cents)::bigint AS amount,
               COUNT(*) FILTER (WHERE t.channel = 'app')::int AS app_transactions,
               COALESCE(SUM(t.amount_cents) FILTER (WHERE t.channel = 'app'), 0)::bigint AS app_amount,
               COUNT(*) FILTER (WHERE t.channel = 'walk_in')::int AS walk_in_transactions,
@@ -74,12 +74,12 @@ export async function salesSummary(db, { from, to, prevFrom, prevTo, days }, tz,
     [from, to, tz, merchantId, prevFrom, prevTo]);
   const { rows: perDay } = await db.query(
     `SELECT to_char(g.day, 'YYYY-MM-DD') AS day,
-            COUNT(t.ref_id)::int AS transactions, COALESCE(SUM(t.units), 0)::bigint AS volume, COALESCE(SUM(t.amount_cents), 0)::bigint AS amount,
+            COUNT(t.ref_id)::int AS transactions, COALESCE(SUM(t.units), 0)::numeric AS volume, COALESCE(SUM(t.amount_cents), 0)::bigint AS amount,
             COALESCE(SUM(t.amount_cents) FILTER (WHERE t.channel = 'walk_in'), 0)::bigint AS walk_in_amount
        FROM generate_series($1::date, $2::date, interval '1 day') AS g(day)
        LEFT JOIN sales_transactions t ON (t.sold_at AT TIME ZONE $3)::date = g.day::date AND ($4::bigint IS NULL OR t.merchant_id = $4)
       GROUP BY g.day ORDER BY g.day`, [from, to, tz, merchantId]);
-  const num = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' && /^\d+$/.test(v) && k !== 'handle' && k !== 'registration_number' ? Number(v) : v]));
+  const num = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) && k !== 'handle' && k !== 'registration_number' ? Number(v) : v]));
   const total = current.amount;
   return {
     period: { from, to, days, previous: { from: prevFrom, to: prevTo }, time_zone: tz, currency: 'MMK' },

@@ -667,6 +667,12 @@ CREATE TABLE IF NOT EXISTS offline_sale_items (
 );
 CREATE INDEX IF NOT EXISTS offline_sale_items_sale ON offline_sale_items (sale_id);
 
+-- Selling units: unit_qty = what the buyer ordered in the selling unit (e.g. 2.5 kg, 3 dozen); NULL = plain pieces.
+-- quantity is always in stock units (pieces / grams / ml); unit_price_cents is the price of one selling unit.
+ALTER TABLE offline_sale_items ADD COLUMN IF NOT EXISTS unit_qty NUMERIC(12, 3) CHECK (unit_qty > 0);
+ALTER TABLE offline_sale_items ADD COLUMN IF NOT EXISTS amount_cents BIGINT
+  GENERATED ALWAYS AS (round(COALESCE(unit_qty, quantity) * unit_price_cents)::bigint) STORED;
+
 -- ───────────── Wholesale (B2B) ─────────────
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS account_type TEXT NOT NULL DEFAULT 'personal' CHECK (account_type IN ('personal', 'business'));
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS business_name TEXT CHECK (char_length(business_name) BETWEEN 1 AND 120);
@@ -722,6 +728,13 @@ BEGIN
 END $$;
 DROP TRIGGER IF EXISTS orders_wholesale_access ON orders;
 CREATE TRIGGER orders_wholesale_access BEFORE INSERT ON orders FOR EACH ROW EXECUTE FUNCTION wholesale_order_needs_access();
+
+
+-- Selling units: unit_qty = what the buyer ordered in the selling unit (e.g. 2.5 kg, 3 dozen); NULL = plain pieces.
+-- quantity is always in stock units (pieces / grams / ml); unit_price_cents is the price of one selling unit.
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS unit_qty NUMERIC(12, 3) CHECK (unit_qty > 0);
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS amount_cents BIGINT
+  GENERATED ALWAYS AS (round(COALESCE(unit_qty, quantity) * unit_price_cents)::bigint) STORED;
 
 -- Snapshot on each order line: which price was used and the warranty at the time of sale.
 ALTER TABLE order_items ADD COLUMN IF NOT EXISTS price_kind TEXT NOT NULL DEFAULT 'retail' CHECK (price_kind IN ('retail', 'wholesale', 'tier'));
@@ -966,14 +979,14 @@ CREATE OR REPLACE VIEW low_stock_products AS
 CREATE OR REPLACE VIEW product_sales_daily AS
   SELECT o.merchant_id, oi.product_id, oi.product_name,
          (o.created_at AT TIME ZONE m.timezone)::date AS day, 'app'::text AS source,
-         SUM(oi.quantity)::int AS units, SUM(oi.quantity * oi.unit_price_cents)::bigint AS revenue_cents
+         SUM(oi.quantity)::int AS units, SUM(oi.amount_cents)::bigint AS revenue_cents
     FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN merchants m ON m.id = o.merchant_id
    WHERE o.status NOT IN ('cancelled', 'returned')
    GROUP BY 1, 2, 3, 4
   UNION ALL
   SELECT s.merchant_id, si.product_id, si.product_name,
          (s.sold_at AT TIME ZONE m.timezone)::date, 'walk_in',
-         SUM(si.quantity)::int, SUM(si.quantity * si.unit_price_cents)::bigint
+         SUM(si.quantity)::int, SUM(si.amount_cents)::bigint
     FROM offline_sale_items si JOIN offline_sales s ON s.id = si.sale_id JOIN merchants m ON m.id = s.merchant_id
    GROUP BY 1, 2, 3, 4;
 
@@ -1360,6 +1373,135 @@ CREATE OR REPLACE VIEW dining_table_status AS
 -- "Make new code" replaces it and the old card stops working.
 ALTER TABLE dining_tables ADD COLUMN IF NOT EXISTS qr_code TEXT UNIQUE CHECK (qr_code ~ '^[A-Za-z0-9_-]{8,40}$');
 
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- v9 · Selling units for wholesale: piece, dozen, pack, box / carton, bag / sack, kg, litre.
+-- Stock is kept in whole stock units: pieces for countable goods, grams for weight, millilitres for volume.
+-- Each selling unit says how many stock units it is (dozen = 12 pcs, kg = 1000 g, box = 24 pcs…),
+-- its price, minimum order and step (e.g. 0.5 kg), and has its own bulk tiers.
+-- ═════════════════════════════════════════════════════════════════════════════
+ALTER TABLE products ADD COLUMN IF NOT EXISTS stock_unit TEXT NOT NULL DEFAULT 'piece' CHECK (stock_unit IN ('piece', 'g', 'ml'));
+
+CREATE TABLE IF NOT EXISTS product_units (
+  id             BIGSERIAL PRIMARY KEY,
+  product_id     BIGINT NOT NULL,
+  merchant_id    BIGINT NOT NULL,
+  code           TEXT NOT NULL CHECK (code IN ('piece', 'dozen', 'pack', 'box', 'carton', 'bag', 'sack', 'kg', 'g', 'litre', 'ml')),
+  label          TEXT NOT NULL CHECK (char_length(label) BETWEEN 1 AND 40),     -- "Dozen", "Box of 24", "Sack 50 kg", "Kg"
+  base_qty       INTEGER NOT NULL CHECK (base_qty >= 1),                        -- stock units in one selling unit
+  allow_fraction BOOLEAN NOT NULL DEFAULT FALSE,                               -- 2.5 kg yes, 2.5 dozen no
+  step           NUMERIC(10, 3) NOT NULL DEFAULT 1 CHECK (step > 0),            -- order in steps of e.g. 0.5 kg
+  price_cents    INTEGER NOT NULL CHECK (price_cents >= 0),                     -- price of ONE selling unit, typed by the merchant
+  min_qty        NUMERIC(12, 3) NOT NULL DEFAULT 1 CHECK (min_qty > 0),         -- minimum order in this unit (MOQ)
+  for_retail     BOOLEAN NOT NULL DEFAULT FALSE,
+  for_wholesale  BOOLEAN NOT NULL DEFAULT TRUE,
+  active         BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  FOREIGN KEY (product_id, merchant_id) REFERENCES products (id, merchant_id) ON DELETE CASCADE,
+  UNIQUE (product_id, label),
+  UNIQUE (id, product_id),
+  CHECK (allow_fraction OR step = trunc(step)),
+  CHECK (mod(min_qty, step) = 0),                                               -- MOQ is a whole number of steps
+  CHECK (code <> 'dozen' OR base_qty = 12),
+  CHECK (code NOT IN ('piece', 'g', 'ml') OR base_qty = 1),
+  CHECK (code NOT IN ('kg', 'litre') OR base_qty = 1000),
+  CHECK (NOT allow_fraction OR code IN ('kg', 'litre', 'g', 'ml', 'bag', 'sack'))
+);
+
+-- The unit must fit how the product's stock is counted (kg needs stock in grams, dozen needs pieces…).
+CREATE OR REPLACE FUNCTION product_unit_fits_stock() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE su TEXT;
+BEGIN
+  SELECT stock_unit INTO su FROM products WHERE id = NEW.product_id;
+  IF (NEW.code IN ('kg', 'g') AND su <> 'g') OR (NEW.code IN ('litre', 'ml') AND su <> 'ml')
+     OR (NEW.code IN ('piece', 'dozen', 'pack', 'box', 'carton') AND su <> 'piece') THEN
+    RAISE EXCEPTION 'unit % does not fit a product whose stock is counted in %', NEW.code, su;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS product_units_fit ON product_units;
+CREATE TRIGGER product_units_fit BEFORE INSERT OR UPDATE ON product_units FOR EACH ROW EXECUTE FUNCTION product_unit_fits_stock();
+
+-- Bulk tiers per selling unit: 5+ dozen = 312,000 Ks / dozen, 25+ kg = 4,200 Ks / kg … more and cheaper each time.
+CREATE TABLE IF NOT EXISTS product_unit_tiers (
+  id          BIGSERIAL PRIMARY KEY,
+  unit_id     BIGINT NOT NULL REFERENCES product_units(id) ON DELETE CASCADE,
+  min_qty     NUMERIC(12, 3) NOT NULL CHECK (min_qty > 0),
+  price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+  UNIQUE (unit_id, min_qty)
+);
+CREATE OR REPLACE FUNCTION check_unit_tiers() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE u product_units%ROWTYPE; prev_q NUMERIC; prev_p INTEGER; t RECORD; uid BIGINT;
+BEGIN
+  IF TG_TABLE_NAME = 'product_units' THEN uid := NEW.id; ELSE uid := NEW.unit_id; END IF;
+  SELECT * INTO u FROM product_units WHERE id = uid;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  prev_q := u.min_qty; prev_p := u.price_cents;
+  FOR t IN SELECT min_qty, price_cents FROM product_unit_tiers WHERE unit_id = uid ORDER BY min_qty LOOP
+    IF t.min_qty <= prev_q OR t.price_cents >= prev_p THEN
+      RAISE EXCEPTION 'tier % % must be a bigger quantity and cheaper than the level above (% at %)', t.min_qty, u.code, prev_q, prev_p;
+    END IF;
+    IF mod(t.min_qty, u.step) <> 0 THEN RAISE EXCEPTION 'tier % % is not a whole number of % steps', t.min_qty, u.code, u.step; END IF;
+    prev_q := t.min_qty; prev_p := t.price_cents;
+  END LOOP;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS product_unit_tiers_valid ON product_unit_tiers;
+CREATE CONSTRAINT TRIGGER product_unit_tiers_valid AFTER INSERT OR UPDATE ON product_unit_tiers
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_unit_tiers();
+DROP TRIGGER IF EXISTS product_units_tiers_still_valid ON product_units;
+CREATE CONSTRAINT TRIGGER product_units_tiers_still_valid AFTER UPDATE ON product_units
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_unit_tiers();
+
+-- Lines sold in a unit: the database works out the stock quantity (3 dozen → 36 pcs, 2.5 kg → 2500 g)
+-- and refuses quantities that don't fit the unit's step or are below the minimum order on wholesale orders.
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS unit_id BIGINT;
+ALTER TABLE order_items DROP CONSTRAINT IF EXISTS order_items_unit_of_product;
+ALTER TABLE order_items ADD CONSTRAINT order_items_unit_of_product FOREIGN KEY (unit_id, product_id) REFERENCES product_units (id, product_id);
+ALTER TABLE order_items DROP CONSTRAINT IF EXISTS order_items_unit_pair;
+ALTER TABLE order_items ADD CONSTRAINT order_items_unit_pair CHECK ((unit_id IS NULL) = (unit_qty IS NULL));
+ALTER TABLE offline_sale_items ADD COLUMN IF NOT EXISTS unit_id BIGINT;
+ALTER TABLE offline_sale_items DROP CONSTRAINT IF EXISTS offline_sale_items_unit_of_product;
+ALTER TABLE offline_sale_items ADD CONSTRAINT offline_sale_items_unit_of_product FOREIGN KEY (unit_id, product_id) REFERENCES product_units (id, product_id);
+ALTER TABLE offline_sale_items DROP CONSTRAINT IF EXISTS offline_sale_items_unit_pair;
+ALTER TABLE offline_sale_items ADD CONSTRAINT offline_sale_items_unit_pair CHECK ((unit_id IS NULL) = (unit_qty IS NULL));
+ALTER TABLE order_items DROP CONSTRAINT IF EXISTS order_items_quantity_check;
+ALTER TABLE order_items ADD CONSTRAINT order_items_quantity_check CHECK (quantity BETWEEN 1 AND 100000000);       -- up to 100 tonnes in grams
+ALTER TABLE offline_sale_items DROP CONSTRAINT IF EXISTS offline_sale_items_quantity_check;
+ALTER TABLE offline_sale_items ADD CONSTRAINT offline_sale_items_quantity_check CHECK (quantity BETWEEN 1 AND 100000000);
+
+CREATE OR REPLACE FUNCTION sale_line_in_unit() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE u product_units%ROWTYPE; stock_qty NUMERIC; wholesale BOOLEAN := FALSE;
+BEGIN
+  IF NEW.unit_id IS NULL THEN RETURN NEW; END IF;
+  IF NEW.unit_qty IS NULL THEN RAISE EXCEPTION 'unit_qty is required when a selling unit is given'; END IF;
+  SELECT * INTO u FROM product_units WHERE id = NEW.unit_id;
+  IF NOT u.active THEN RAISE EXCEPTION '% is not sold any more', u.label; END IF;
+  IF mod(NEW.unit_qty, u.step) <> 0 THEN
+    RAISE EXCEPTION '% % is not allowed — order in steps of % %', NEW.unit_qty, u.label, u.step, u.code;
+  END IF;
+  stock_qty := NEW.unit_qty * u.base_qty;
+  IF stock_qty <> trunc(stock_qty) THEN RAISE EXCEPTION '% % is not a whole number of stock units', NEW.unit_qty, u.label; END IF;
+  NEW.quantity := stock_qty::int;                                   -- stock moves in stock units
+  IF TG_TABLE_NAME = 'order_items' THEN
+    SELECT is_wholesale INTO wholesale FROM orders WHERE id = NEW.order_id;
+  END IF;
+  IF wholesale AND NEW.unit_qty < u.min_qty THEN
+    RAISE EXCEPTION 'minimum order for % is % %', u.label, u.min_qty, u.code;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS order_items_unit ON order_items;
+CREATE TRIGGER order_items_unit BEFORE INSERT OR UPDATE OF unit_id, unit_qty ON order_items FOR EACH ROW EXECUTE FUNCTION sale_line_in_unit();
+DROP TRIGGER IF EXISTS offline_sale_items_unit ON offline_sale_items;
+CREATE TRIGGER offline_sale_items_unit BEFORE INSERT OR UPDATE OF unit_id, unit_qty ON offline_sale_items FOR EACH ROW EXECUTE FUNCTION sale_line_in_unit();
+
+-- Price of a quantity in a unit, after bulk tiers (what the cart and checkout charge).
+CREATE OR REPLACE FUNCTION unit_price_for(p_unit BIGINT, p_qty NUMERIC) RETURNS INTEGER LANGUAGE sql STABLE AS $$
+  SELECT COALESCE((SELECT price_cents FROM product_unit_tiers WHERE unit_id = p_unit AND min_qty <= p_qty ORDER BY min_qty DESC LIMIT 1),
+                  (SELECT price_cents FROM product_units WHERE id = p_unit))
+$$;
+
 -- ═════════════════════════════════════════════════════════════════════════════
 -- v5 · Transaction report for authorities: one printed page per transaction.
 -- Transaction numbers, GPS + photo at pickup and delivery, and a record of every
@@ -1441,7 +1583,8 @@ CREATE OR REPLACE FUNCTION transaction_snapshot(p_order_id BIGINT) RETURNS JSONB
         'address', o.address_text, 'latitude', o.latitude, 'longitude', o.longitude,
         'table', (SELECT label FROM dining_tables WHERE id = o.table_id)),
     'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('product_id', i.product_id, 'name', i.product_name, 'sku', p.sku, 'barcode', p.gtin,
-        'quantity', i.quantity, 'unit_price', i.unit_price_cents, 'amount', i.quantity * i.unit_price_cents, 'price_kind', i.price_kind,
+        'quantity', COALESCE(i.unit_qty, i.quantity), 'unit', COALESCE((SELECT u.label FROM product_units u WHERE u.id = i.unit_id), 'pc'),
+        'stock_quantity', i.quantity, 'unit_price', i.unit_price_cents, 'amount', i.amount_cents, 'price_kind', i.price_kind,
         'warranty_days', i.warranty_days, 'photo', p.image_file_id) ORDER BY i.id)
         FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id), '[]'::jsonb),
     'delivery', (SELECT jsonb_build_object('delivery_id', d.id, 'tracking_code', d.tracking_code, 'status', d.status,
@@ -1551,16 +1694,17 @@ CREATE TRIGGER authority_reports_txn BEFORE INSERT ON authority_reports FOR EACH
 -- One row per finished sale, from app orders and walk-in sales together.
 -- Cancelled and returned orders are left out; refunds are reported separately.
 -- ═════════════════════════════════════════════════════════════════════════════
-CREATE OR REPLACE VIEW sales_transactions AS
+DROP VIEW IF EXISTS sales_transactions;              -- volume became a decimal (kg); recreate
+CREATE VIEW sales_transactions AS
   SELECT o.merchant_id, 'app'::text AS channel, o.order_type, o.is_wholesale, o.id AS ref_id, o.txn_no, o.created_at AS sold_at,
          o.subtotal_cents AS amount_cents, o.delivery_fee_cents AS fee_cents, o.payment_method,
-         COALESCE((SELECT SUM(quantity) FROM order_items i WHERE i.order_id = o.id), 0)::int AS units
+         COALESCE((SELECT SUM(COALESCE(unit_qty, quantity)) FROM order_items i WHERE i.order_id = o.id), 0)::numeric AS units
     FROM orders o
    WHERE o.status NOT IN ('cancelled', 'returned')
   UNION ALL
   SELECT s.merchant_id, 'walk_in', 'walk_in', FALSE, s.id, 'W-' || lpad(s.sale_no::text, 3, '0'), s.sold_at,
          s.total_cents, 0, s.payment_method,
-         COALESCE((SELECT SUM(quantity) FROM offline_sale_items i WHERE i.sale_id = s.id), 0)::int
+         COALESCE((SELECT SUM(COALESCE(unit_qty, quantity)) FROM offline_sale_items i WHERE i.sale_id = s.id), 0)::numeric
     FROM offline_sales s;
 CREATE INDEX IF NOT EXISTS orders_created ON orders (created_at);
 CREATE INDEX IF NOT EXISTS offline_sales_time ON offline_sales (sold_at);
@@ -1623,12 +1767,12 @@ RETURNS TABLE (product_id BIGINT, name TEXT, sku TEXT, price_cents INTEGER, stoc
                turnover NUMERIC, days_of_stock NUMERIC, stock_value_cents BIGINT, rank_units INTEGER, rank_amount INTEGER)
 LANGUAGE sql STABLE AS $$
   WITH sold AS (
-    SELECT i.product_id, SUM(i.quantity)::int AS units, SUM(i.quantity * i.unit_price_cents)::bigint AS amount
+    SELECT i.product_id, SUM(i.quantity)::int AS units, SUM(i.amount_cents)::bigint AS amount
       FROM order_items i JOIN orders o ON o.id = i.order_id
      WHERE o.merchant_id = p_merchant AND o.status NOT IN ('cancelled', 'returned') AND o.created_at >= p_from AND o.created_at < p_to
      GROUP BY i.product_id
     UNION ALL
-    SELECT i.product_id, SUM(i.quantity)::int, SUM(i.quantity * i.unit_price_cents)::bigint
+    SELECT i.product_id, SUM(i.quantity)::int, SUM(i.amount_cents)::bigint
       FROM offline_sale_items i JOIN offline_sales s ON s.id = i.sale_id
      WHERE s.merchant_id = p_merchant AND s.sold_at >= p_from AND s.sold_at < p_to
      GROUP BY i.product_id),
@@ -1696,7 +1840,7 @@ ALTER TABLE dining_sessions ADD COLUMN IF NOT EXISTS paid_method TEXT CHECK (pai
 --   unpaid = cash on delivery not collected yet, or a dine-in bill still open
 --   other  = walk-in sale marked "other"
 CREATE OR REPLACE VIEW product_sales_lines AS
-  SELECT o.merchant_id, i.product_id, i.product_name, o.created_at AS sold_at, i.quantity, (i.quantity * i.unit_price_cents)::bigint AS amount_cents,
+  SELECT o.merchant_id, i.product_id, i.product_name, o.created_at AS sold_at, i.quantity, i.amount_cents,
          CASE o.payment_method
            WHEN 'credit' THEN 'credit'
            WHEN 'prepaid' THEN 'bank'
@@ -1709,7 +1853,7 @@ CREATE OR REPLACE VIEW product_sales_lines AS
     LEFT JOIN dining_sessions ds ON ds.id = o.dining_session_id
    WHERE o.status NOT IN ('cancelled', 'returned')
   UNION ALL
-  SELECT s.merchant_id, i.product_id, i.product_name, s.sold_at, i.quantity, (i.quantity * i.unit_price_cents)::bigint,
+  SELECT s.merchant_id, i.product_id, i.product_name, s.sold_at, i.quantity, i.amount_cents,
          CASE s.payment_method WHEN 'cash' THEN 'cash' WHEN 'credit' THEN 'credit' WHEN 'other' THEN 'other' ELSE 'bank' END,
          (s.payment_method = 'credit' AND s.credit_settled_at IS NULL), 'walk_in', s.id
     FROM offline_sale_items i JOIN offline_sales s ON s.id = i.sale_id;

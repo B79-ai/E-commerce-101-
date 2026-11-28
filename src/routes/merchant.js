@@ -512,7 +512,7 @@ export function merchantRouter({ pool, cipher }) {
           GROUP BY g.d ORDER BY g.d`, params),
       pool.query(
         `SELECT i.product_id, i.product_name AS name, SUM(i.quantity)::int AS units,
-                SUM(i.quantity * i.unit_price_cents)::bigint AS revenue_cents
+                SUM(i.amount_cents)::bigint AS revenue_cents
            FROM order_items i JOIN orders o ON o.id = i.order_id
           WHERE o.merchant_id = $1 AND o.status <> 'cancelled' AND ${inDay}
           GROUP BY 1, 2 ORDER BY units DESC, revenue_cents DESC LIMIT 5`, params),
