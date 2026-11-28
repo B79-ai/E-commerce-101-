@@ -992,3 +992,246 @@ CREATE OR REPLACE VIEW merchant_sales_daily AS
         FROM offline_sales s JOIN merchants m ON m.id = s.merchant_id
     ) x
    GROUP BY merchant_id, day;
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- v3 · After-sale service: shop locations, spare parts stock per location,
+-- part reservations, customer location on each request, and everything about a
+-- request recorded in the shop ↔ customer chat automatically.
+-- ═════════════════════════════════════════════════════════════════════════════
+
+-- Places the shop keeps stock / repairs things: the shop itself, warehouses, service points.
+CREATE TABLE IF NOT EXISTS shop_locations (
+  id          BIGSERIAL PRIMARY KEY,
+  merchant_id BIGINT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 80),
+  kind        TEXT NOT NULL CHECK (kind IN ('shop', 'warehouse', 'service_point')),
+  address     TEXT CHECK (char_length(address) <= 300),
+  latitude    NUMERIC(9, 6) NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+  longitude   NUMERIC(9, 6) NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+  does_repairs BOOLEAN NOT NULL DEFAULT TRUE,
+  active      BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (merchant_id, name),
+  UNIQUE (id, merchant_id)
+);
+
+CREATE TABLE IF NOT EXISTS spare_parts (
+  id          BIGSERIAL PRIMARY KEY,
+  merchant_id BIGINT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+  part_no     TEXT NOT NULL CHECK (part_no ~ '^[A-Z0-9-]{2,40}$'),     -- e.g. SP-CHG-21
+  name        TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 200),
+  price_cents INTEGER CHECK (price_cents >= 0),                         -- charged on paid repairs (typed by merchant)
+  active      BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (merchant_id, part_no),
+  UNIQUE (id, merchant_id)
+);
+
+-- Which products a part fits (same shop only).
+CREATE TABLE IF NOT EXISTS spare_part_products (
+  part_id     BIGINT NOT NULL,
+  product_id  BIGINT NOT NULL,
+  merchant_id BIGINT NOT NULL,
+  PRIMARY KEY (part_id, product_id),
+  FOREIGN KEY (part_id, merchant_id) REFERENCES spare_parts (id, merchant_id) ON DELETE CASCADE,
+  FOREIGN KEY (product_id, merchant_id) REFERENCES products (id, merchant_id) ON DELETE CASCADE
+);
+
+-- Stock of each part at each location. Reserved parts are held for a service request and can't be used twice.
+CREATE TABLE IF NOT EXISTS spare_part_stock (
+  part_id     BIGINT NOT NULL,
+  location_id BIGINT NOT NULL,
+  merchant_id BIGINT NOT NULL,
+  quantity    INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+  reserved    INTEGER NOT NULL DEFAULT 0 CHECK (reserved >= 0),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (part_id, location_id),
+  FOREIGN KEY (part_id, merchant_id) REFERENCES spare_parts (id, merchant_id) ON DELETE CASCADE,
+  FOREIGN KEY (location_id, merchant_id) REFERENCES shop_locations (id, merchant_id) ON DELETE CASCADE,
+  CONSTRAINT spare_part_stock_enough CHECK (reserved <= quantity)
+);
+
+-- Service requests: where the customer is, which shop location handles it, and the chat it is recorded in.
+CREATE UNIQUE INDEX IF NOT EXISTS service_requests_id_merchant ON service_requests (id, merchant_id);
+ALTER TABLE service_requests ADD COLUMN IF NOT EXISTS location_source TEXT CHECK (location_source IN ('gps', 'saved_address'));
+ALTER TABLE service_requests ADD COLUMN IF NOT EXISTS customer_address_text TEXT CHECK (char_length(customer_address_text) <= 500);
+ALTER TABLE service_requests ADD COLUMN IF NOT EXISTS customer_latitude NUMERIC(9, 6) CHECK (customer_latitude BETWEEN -90 AND 90);
+ALTER TABLE service_requests ADD COLUMN IF NOT EXISTS customer_longitude NUMERIC(9, 6) CHECK (customer_longitude BETWEEN -180 AND 180);
+ALTER TABLE service_requests ADD COLUMN IF NOT EXISTS service_location_id BIGINT;
+ALTER TABLE service_requests ADD COLUMN IF NOT EXISTS chat_thread_id BIGINT REFERENCES chat_threads(id);
+ALTER TABLE service_requests DROP CONSTRAINT IF EXISTS service_requests_location_same_shop;
+ALTER TABLE service_requests ADD CONSTRAINT service_requests_location_same_shop
+  FOREIGN KEY (service_location_id, merchant_id) REFERENCES shop_locations (id, merchant_id);
+ALTER TABLE service_requests DROP CONSTRAINT IF EXISTS service_requests_location_fields;
+ALTER TABLE service_requests ADD CONSTRAINT service_requests_location_fields CHECK (
+  (location_source IS NULL AND customer_latitude IS NULL AND customer_longitude IS NULL)
+  OR (location_source IS NOT NULL AND customer_latitude IS NOT NULL AND customer_longitude IS NOT NULL));
+
+-- The chat must be the shop ↔ customer chat of this shop and this customer.
+CREATE OR REPLACE FUNCTION service_request_chat_matches() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.chat_thread_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM chat_threads WHERE id = NEW.chat_thread_id AND kind = 'merchant_customer'
+         AND merchant_id = NEW.merchant_id AND customer_id IS NOT DISTINCT FROM NEW.customer_id) THEN
+    RAISE EXCEPTION 'the chat must be between this shop and this customer';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS service_requests_chat ON service_requests;
+CREATE TRIGGER service_requests_chat BEFORE INSERT OR UPDATE OF chat_thread_id ON service_requests
+  FOR EACH ROW EXECUTE FUNCTION service_request_chat_matches();
+
+-- Parts held / used for a request. All four (request, part, location, stock row) must be the same shop.
+CREATE TABLE IF NOT EXISTS service_request_parts (
+  id          BIGSERIAL PRIMARY KEY,
+  request_id  BIGINT NOT NULL,
+  merchant_id BIGINT NOT NULL,
+  part_id     BIGINT NOT NULL,
+  location_id BIGINT NOT NULL,
+  quantity    INTEGER NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 100),
+  status      TEXT NOT NULL DEFAULT 'reserved' CHECK (status IN ('reserved', 'used', 'released')),
+  created_by  BIGINT NOT NULL REFERENCES accounts(id),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  FOREIGN KEY (request_id, merchant_id) REFERENCES service_requests (id, merchant_id) ON DELETE CASCADE,
+  FOREIGN KEY (part_id, location_id) REFERENCES spare_part_stock (part_id, location_id),
+  FOREIGN KEY (part_id, merchant_id) REFERENCES spare_parts (id, merchant_id),
+  FOREIGN KEY (location_id, merchant_id) REFERENCES shop_locations (id, merchant_id)
+);
+CREATE INDEX IF NOT EXISTS service_request_parts_request ON service_request_parts (request_id);
+
+-- Reserving holds stock; using takes it out; releasing gives it back. Nothing else is allowed.
+CREATE OR REPLACE FUNCTION service_parts_move_stock() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'reserved' THEN RAISE EXCEPTION 'a part must be reserved first'; END IF;
+    UPDATE spare_part_stock SET reserved = reserved + NEW.quantity, updated_at = now()
+     WHERE part_id = NEW.part_id AND location_id = NEW.location_id;
+  ELSIF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF OLD.status <> 'reserved' THEN RAISE EXCEPTION 'this part is already %', OLD.status; END IF;
+    IF NEW.quantity <> OLD.quantity OR NEW.part_id <> OLD.part_id OR NEW.location_id <> OLD.location_id THEN
+      RAISE EXCEPTION 'change the status only';
+    END IF;
+    UPDATE spare_part_stock
+       SET reserved = reserved - OLD.quantity,
+           quantity = quantity - CASE WHEN NEW.status = 'used' THEN OLD.quantity ELSE 0 END,
+           updated_at = now()
+     WHERE part_id = OLD.part_id AND location_id = OLD.location_id;
+    NEW.updated_at := now();
+  ELSIF NEW.quantity <> OLD.quantity OR NEW.part_id <> OLD.part_id OR NEW.location_id <> OLD.location_id THEN
+    RAISE EXCEPTION 'release the part and reserve again instead of editing it';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS service_request_parts_stock ON service_request_parts;
+CREATE TRIGGER service_request_parts_stock BEFORE INSERT OR UPDATE ON service_request_parts
+  FOR EACH ROW EXECUTE FUNCTION service_parts_move_stock();
+
+-- Where each part is available right now (for the "stock at each location" list).
+CREATE OR REPLACE VIEW spare_part_availability AS
+  SELECT s.merchant_id, s.part_id, p.part_no, p.name AS part_name, s.location_id, l.name AS location_name, l.kind,
+         l.latitude, l.longitude, s.quantity, s.reserved, (s.quantity - s.reserved) AS available
+    FROM spare_part_stock s JOIN spare_parts p ON p.id = s.part_id JOIN shop_locations l ON l.id = s.location_id
+   WHERE p.active AND l.active;
+
+-- Shop locations sorted by distance from the customer (km, straight line).
+CREATE OR REPLACE FUNCTION shop_locations_near(p_merchant BIGINT, p_lat NUMERIC, p_lng NUMERIC)
+RETURNS TABLE (location_id BIGINT, name TEXT, kind TEXT, distance_km NUMERIC) LANGUAGE sql STABLE AS $$
+  SELECT l.id, l.name, l.kind,
+         round((6371 * 2 * asin(sqrt(
+           power(sin(radians(l.latitude - p_lat) / 2), 2) +
+           cos(radians(p_lat)) * cos(radians(l.latitude)) * power(sin(radians(l.longitude - p_lng) / 2), 2))))::numeric, 1)
+    FROM shop_locations l
+   WHERE l.merchant_id = p_merchant AND l.active
+   ORDER BY 4, l.id
+$$;
+
+-- ───────────── Everything about a service request is written into the chat ─────────────
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS payload JSONB;      -- structured details of an 'event' message
+ALTER TABLE chat_messages DROP CONSTRAINT IF EXISTS chat_messages_kind_check;
+ALTER TABLE chat_messages ADD CONSTRAINT chat_messages_kind_check CHECK (kind IN ('text', 'photo', 'location', 'system', 'event'));
+DO $$ DECLARE r RECORD; BEGIN
+  FOR r IN SELECT conname FROM pg_constraint
+            WHERE conrelid = 'chat_messages'::regclass AND contype = 'c'
+              AND pg_get_constraintdef(oid) LIKE '%sender_type = ''system''%' AND conname <> 'chat_messages_system_sender' LOOP
+    EXECUTE format('ALTER TABLE chat_messages DROP CONSTRAINT %I', r.conname);
+  END LOOP;
+END $$;
+ALTER TABLE chat_messages DROP CONSTRAINT IF EXISTS chat_messages_system_sender;
+ALTER TABLE chat_messages ADD CONSTRAINT chat_messages_system_sender CHECK ((sender_type = 'system') = (kind IN ('system', 'event')));
+ALTER TABLE chat_messages DROP CONSTRAINT IF EXISTS chat_messages_event_payload;
+ALTER TABLE chat_messages ADD CONSTRAINT chat_messages_event_payload CHECK (kind <> 'event' OR (payload IS NOT NULL AND body IS NOT NULL));
+
+CREATE OR REPLACE FUNCTION service_chat_note(p_thread BIGINT, p_body TEXT, p_payload JSONB) RETURNS VOID LANGUAGE sql AS $$
+  INSERT INTO chat_messages (thread_id, sender_type, kind, body, payload)
+  SELECT p_thread, 'system', 'event', left(p_body, 2000), p_payload WHERE p_thread IS NOT NULL
+$$;
+
+CREATE OR REPLACE FUNCTION service_request_to_chat() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE ref TEXT := 'S-' || lpad(NEW.id::text, 3, '0'); loc TEXT;
+BEGIN
+  IF NEW.chat_thread_id IS NULL THEN RETURN NULL; END IF;
+  IF TG_OP = 'INSERT' OR OLD.chat_thread_id IS NULL THEN
+    PERFORM service_chat_note(NEW.chat_thread_id, 'Service request ' || ref || ' opened · ' || replace(NEW.problem, '_', ' ')
+      || ' · wants ' || replace(NEW.wants, '_', ' ') || COALESCE(' · “' || left(NEW.description, 300) || '”', ''),
+      jsonb_build_object('type', 'service.opened', 'request_id', NEW.id, 'problem', NEW.problem, 'wants', NEW.wants));
+    IF NEW.location_source IS NOT NULL THEN
+      PERFORM service_chat_note(NEW.chat_thread_id, 'Customer location (' || replace(NEW.location_source, '_', ' ') || '): '
+        || COALESCE(NEW.customer_address_text, NEW.customer_latitude || ', ' || NEW.customer_longitude),
+        jsonb_build_object('type', 'service.location', 'request_id', NEW.id, 'lat', NEW.customer_latitude, 'lng', NEW.customer_longitude));
+    END IF;
+    PERFORM service_chat_note(NEW.chat_thread_id, CASE WHEN NEW.in_warranty
+        THEN 'Warranty checked: ✓ in warranty until ' || to_char(NEW.warranty_until, 'DD Mon YYYY')
+        ELSE 'Warranty checked: ✕ not in warranty' || COALESCE(' (ended ' || to_char(NEW.warranty_until, 'DD Mon YYYY') || ')', '') END,
+      jsonb_build_object('type', 'service.warranty', 'request_id', NEW.id, 'in_warranty', NEW.in_warranty, 'until', NEW.warranty_until));
+    RETURN NULL;
+  END IF;
+  IF NEW.service_location_id IS DISTINCT FROM OLD.service_location_id AND NEW.service_location_id IS NOT NULL THEN
+    SELECT name INTO loc FROM shop_locations WHERE id = NEW.service_location_id;
+    PERFORM service_chat_note(NEW.chat_thread_id, ref || ' will be handled at ' || loc,
+      jsonb_build_object('type', 'service.location_assigned', 'request_id', NEW.id, 'location_id', NEW.service_location_id));
+  END IF;
+  IF NEW.decision IS DISTINCT FROM OLD.decision AND NEW.decision IS NOT NULL THEN
+    PERFORM service_chat_note(NEW.chat_thread_id, 'Shop decision on ' || ref || ': ' || replace(NEW.decision, '_', ' ')
+      || COALESCE(' · “' || left(NEW.merchant_message, 300) || '”', ''),
+      jsonb_build_object('type', 'service.decision', 'request_id', NEW.id, 'decision', NEW.decision));
+  END IF;
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    PERFORM service_chat_note(NEW.chat_thread_id, ref || ' status: ' || replace(NEW.status, '_', ' '),
+      jsonb_build_object('type', 'service.status', 'request_id', NEW.id, 'status', NEW.status));
+  END IF;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS service_requests_to_chat ON service_requests;
+CREATE TRIGGER service_requests_to_chat AFTER INSERT OR UPDATE ON service_requests
+  FOR EACH ROW EXECUTE FUNCTION service_request_to_chat();
+
+CREATE OR REPLACE FUNCTION service_part_to_chat() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE t BIGINT; pn TEXT; ln TEXT; verb TEXT;
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.status IS NOT DISTINCT FROM OLD.status THEN RETURN NULL; END IF;
+  SELECT chat_thread_id INTO t FROM service_requests WHERE id = NEW.request_id;
+  SELECT name INTO pn FROM spare_parts WHERE id = NEW.part_id;
+  SELECT name INTO ln FROM shop_locations WHERE id = NEW.location_id;
+  verb := CASE NEW.status WHEN 'reserved' THEN 'Reserved' WHEN 'used' THEN 'Used' ELSE 'Released' END;
+  PERFORM service_chat_note(t, 'Spare part: ' || verb || ' ' || NEW.quantity || ' × ' || pn || ' at ' || ln,
+    jsonb_build_object('type', 'service.part_' || NEW.status, 'request_id', NEW.request_id, 'part_id', NEW.part_id,
+                       'location_id', NEW.location_id, 'quantity', NEW.quantity));
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS service_request_parts_to_chat ON service_request_parts;
+CREATE TRIGGER service_request_parts_to_chat AFTER INSERT OR UPDATE ON service_request_parts
+  FOR EACH ROW EXECUTE FUNCTION service_part_to_chat();
+
+CREATE OR REPLACE FUNCTION service_file_to_chat() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE t BIGINT; k TEXT;
+BEGIN
+  SELECT chat_thread_id INTO t FROM service_requests WHERE id = NEW.request_id;
+  SELECT kind INTO k FROM files WHERE id = NEW.file_id;
+  PERFORM service_chat_note(t, CASE WHEN k = 'service_video' THEN 'Video added to the request' ELSE 'Photo added to the request' END,
+    jsonb_build_object('type', 'service.file', 'request_id', NEW.request_id, 'file_id', NEW.file_id));
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS service_request_files_to_chat ON service_request_files;
+CREATE TRIGGER service_request_files_to_chat AFTER INSERT ON service_request_files
+  FOR EACH ROW EXECUTE FUNCTION service_file_to_chat();
