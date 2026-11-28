@@ -1469,10 +1469,25 @@ CREATE OR REPLACE FUNCTION transaction_snapshot(p_order_id BIGINT) RETURNS JSONB
                                   'details', de.details)
           FROM delivery_events de JOIN deliveries d2 ON d2.id = de.delivery_id LEFT JOIN accounts ea ON ea.id = de.actor_account_id
          WHERE d2.order_id = o.id) t), '[]'::jsonb),
+    -- Every chat about this transaction (shop ↔ customer, customer ↔ rider, rider ↔ shop), complete, oldest first.
+    'chats', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+        'thread_id', th.id, 'kind', th.kind, 'started_at', th.created_at,
+        'reports', (SELECT count(*) FROM chat_reports cr WHERE cr.thread_id = th.id),
+        'messages', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'at', cm.created_at, 'sender_type', cm.sender_type,
+            'sender', CASE WHEN cm.sender_type = 'system' THEN 'App' ELSE COALESCE(sa.full_name, sc.full_name, '(deleted profile)') END,
+            'kind', cm.kind, 'body', cm.body, 'file_id', cm.file_id, 'latitude', cm.latitude, 'longitude', cm.longitude,
+            'reported', EXISTS (SELECT 1 FROM chat_reports cr WHERE cr.thread_id = th.id AND cm.id = ANY (cr.message_ids)))
+            ORDER BY cm.created_at, cm.id)
+          FROM chat_messages cm LEFT JOIN accounts sa ON sa.id = cm.sender_account_id LEFT JOIN customers sc ON sc.id = cm.sender_customer_id
+         WHERE cm.thread_id = th.id), '[]'::jsonb)) ORDER BY th.id)
+      FROM chat_threads th
+     WHERE th.order_id = o.id OR th.delivery_id IN (SELECT id FROM deliveries WHERE order_id = o.id)), '[]'::jsonb),
     'related', jsonb_build_object(
         'returns', (SELECT count(*) FROM returns WHERE order_id = o.id),
         'service_requests', (SELECT count(*) FROM service_requests WHERE order_id = o.id),
-        'chat_reports', (SELECT count(*) FROM chat_reports r JOIN chat_threads t ON t.id = r.thread_id WHERE t.order_id = o.id))
+        'chat_reports', (SELECT count(*) FROM chat_reports r JOIN chat_threads t ON t.id = r.thread_id
+                          WHERE t.order_id = o.id OR t.delivery_id IN (SELECT id FROM deliveries WHERE order_id = o.id)))
   )
   FROM orders o
   JOIN merchants m ON m.id = o.merchant_id

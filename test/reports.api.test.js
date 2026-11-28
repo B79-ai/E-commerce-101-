@@ -49,6 +49,23 @@ before(async () => {
     (2041, 'delivery', 2, 'picked_up', now() - interval '2 hours'), (2041, 'delivery', 2, 'delivered', now() - interval '90 minutes')`);
   await q(`INSERT INTO activity_log (merchant_id, actor_type, actor_account_id, actor_name, category, action, entity_type, entity_id, summary)
            VALUES (1, 'staff', 3, 'Ko Min (Manager)', 'orders', 'order.confirmed', 'order', $1, 'Confirmed order')`, [o.id]);
+  // Chats about this transaction (and one that is not about it).
+  await q(`INSERT INTO chat_threads (id, kind, merchant_id, customer_id, delivery_partner_id, order_id, delivery_id) VALUES
+    (1, 'merchant_customer', 1, 1, NULL, $1, NULL), (2, 'customer_delivery', 1, 1, 1, $1, 2041),
+    (3, 'delivery_merchant', 1, NULL, 1, NULL, 2041), (4, 'merchant_customer', 1, 1, NULL, NULL, NULL)`, [o.id]);
+  const msg = async (thread, type, sender, body, extra = {}) => (await q(
+    `INSERT INTO chat_messages (thread_id, sender_type, sender_account_id, sender_customer_id, kind, body, latitude, longitude, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() - $9::interval) RETURNING id`,
+    [thread, type, type === 'customer' ? null : sender, type === 'customer' ? sender : null, extra.kind ?? 'text', body,
+      extra.lat ?? null, extra.lng ?? null, extra.ago ?? '3 hours'])).rows[0].id;
+  await msg(1, 'customer', 1, 'Gift wrap please', { ago: '4 hours' });
+  await msg(1, 'merchant', 1, 'Sure, gift wrap is free', { ago: '230 minutes' });
+  await msg(2, 'delivery', 2, 'Picked up, 15 minutes', { ago: '110 minutes' });
+  S.badMsg = await msg(2, 'delivery', 2, 'You must pay 5,000 Ks more for waiting', { ago: '95 minutes' });
+  await msg(2, 'customer', 1, 'That is not in the order', { ago: '94 minutes' });
+  await msg(3, 'delivery', 2, 'At the shop', { kind: 'location', lat: 21.975, lng: 96.084, ago: '2 hours' });
+  await msg(4, 'customer', 1, 'Question about another day', { ago: '1 hour' });
+  await q(`INSERT INTO chat_reports (thread_id, reporter_type, reporter_customer_id, reason, message_ids) VALUES (2, 'customer', 1, 'abusive', ARRAY[$1::bigint])`, [S.badMsg]);
 });
 after(async () => { await t.close(); });
 
@@ -71,6 +88,17 @@ test('report data: everything in one snapshot, distance from address worked out,
   assert.equal(s.delivery.handback.confirmed_by, 'Ko Min');
   assert.deepEqual(s.timeline.map((e) => e.what).sort(), ['Confirmed order', 'delivered', 'picked_up']);
   assert.equal(JSON.stringify(s).includes('id_number_enc'), false);
+});
+
+test('report data includes every chat about this transaction, complete, with reported messages marked', async () => {
+  const { rows: [{ s }] } = await t.pool.query('SELECT transaction_snapshot($1) AS s', [S.order.id]);
+  assert.deepEqual(s.chats.map((c) => [c.kind, c.messages.length, Number(c.reports)]),
+    [['merchant_customer', 2, 0], ['customer_delivery', 3, 1], ['delivery_merchant', 1, 0]], 'the chat about another day is not included');
+  const cd = s.chats[1];
+  assert.deepEqual(cd.messages.map((m) => [m.sender, m.sender_type, m.reported]),
+    [['Kyaw Min', 'delivery', false], ['Kyaw Min', 'delivery', true], ['Aung Kyaw', 'customer', false]]);
+  assert.equal(s.chats[2].messages[0].kind, 'location');
+  assert.equal(s.related.chat_reports, 1);
 });
 
 test('admin makes a report for an authority; it is logged in the shop history', async () => {
@@ -97,6 +125,11 @@ test('printed page: one A4 page with numbers, licence, registration, pictures, m
   }
   if (process.env.DUMP_REPORT) await fs.writeFile(process.env.DUMP_REPORT, r.text);   // to look at the page in a browser
   assert.ok(r.text.includes('data:image/jpeg;base64,'), 'licence picture is embedded');
+  for (const s of ['7 · Chats about this transaction', 'Annex A · Chat record', 'Gift wrap please', 'You must pay 5,000 Ks more for waiting',
+    'Location shared · 21.975', 'Shop ↔ customer', 'Customer ↔ delivery person', 'Delivery person ↔ shop', 'reported 1×', 'End of chat record · 6 messages']) {
+    assert.ok(r.text.includes(s), `report shows ${s}`);
+  }
+  assert.equal(r.text.includes('Question about another day'), false, 'unrelated chat is not printed');
   assert.ok(r.text.includes('no picture'), 'a missing picture is shown as missing, not broken');
   assert.equal(r.text.includes('REVOKED'), false);
 });

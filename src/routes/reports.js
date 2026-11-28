@@ -102,6 +102,33 @@ export async function reportHtml(db, config, report) {
     d?.handback?.confirmed_at ? `handed back ${at(d.handback.confirmed_at)}` : null,
     `${s.related.returns} returns · ${s.related.service_requests} service requests · ${s.related.chat_reports} chat reports`,
   ].filter(Boolean).join(' · ');
+  // Chats about this transaction: summary on page 1, the full record in Annex A on the following pages.
+  const chats = s.chats || [];
+  const KIND = { merchant_customer: 'Shop ↔ customer', customer_delivery: 'Customer ↔ delivery person', delivery_merchant: 'Delivery person ↔ shop' };
+  const ROLE = { merchant: 'shop', customer: 'customer', delivery: 'delivery', system: 'app' };
+  const people = (th) => [...new Set(th.messages.filter((x) => x.sender_type !== 'system').map((x) => `${x.sender} (${ROLE[x.sender_type]})`))].join(', ') || '—';
+  const chatPhotos = new Map();
+  for (const th of chats) for (const x of th.messages) if (x.file_id && chatPhotos.size < 60) chatPhotos.set(x.file_id, await picture(db, config, x.file_id));
+  const msgText = (x) => {
+    if (x.kind === 'photo') return `${chatPhotos.get(x.file_id) ? `<img src="${chatPhotos.get(x.file_id)}" alt="Photo in chat" style="width:24mm;height:18mm;object-fit:cover;border-radius:2px;display:block;margin:1px 0">` : '[photo]'} ${esc(x.body || '')}`;
+    if (x.kind === 'location') return `📍 Location shared · ${esc(x.latitude)}, ${esc(x.longitude)}${x.body ? ` · ${esc(x.body)}` : ''}`;
+    if (x.kind === 'event' || x.kind === 'system') return `<i class="k">${esc(x.body)}</i>`;
+    return esc(x.body);
+  };
+  const totalMsgs = chats.reduce((a, th) => a + th.messages.length, 0);
+  const chatSummary = `<section class="box"><h2>7 · Chats about this transaction</h2>${chats.length
+    ? `<table><thead><tr><th>Conversation</th><th>People</th><th class="r">Messages</th><th>From – to</th><th class="r">Reported</th></tr></thead><tbody>${chats.map((th) => `<tr><td><b>${esc(KIND[th.kind])}</b></td><td>${esc(people(th))}</td><td class="r">${th.messages.length}</td><td class="k" style="white-space:nowrap">${th.messages.length ? `${at(th.messages[0].at)} – ${at(th.messages[th.messages.length - 1].at).slice(-5)}` : '—'}</td><td class="r">${th.reports ? `<b style="color:#B91C1C">⚑ ${th.reports}</b>` : '—'}</td></tr>`).join('')}</tbody></table><div class="k" style="margin-top:1px">Full record of all ${totalMsgs} messages: Annex A (next page${chats.length && totalMsgs > 40 ? 's' : ''}).</div>`
+    : '<span class="k">No chat messages about this transaction.</span>'}</section>`;
+  const annex = chats.length ? `<div class="annex">
+<div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #111827;padding-bottom:1.5mm;margin-bottom:2mm"><b style="font-size:13px">Annex A · Chat record</b><span class="k">${esc(report.report_no)} · ${esc(t.txn_no)} · ${esc(report.authority_name)} · case ${esc(report.case_reference)}</span></div>
+<p class="k" style="margin:0 0 2mm">Every message in every chat linked to this transaction, oldest first, exactly as stored. Messages cannot be edited after sending. ⚑ = reported by a user. Grey italic lines were written by the app automatically.</p>
+${chats.map((th) => `<section style="margin-bottom:3mm"><h2 style="margin-bottom:1mm">${esc(KIND[th.kind])} · ${th.messages.length} message${th.messages.length === 1 ? '' : 's'}${th.reports ? ` · <span style="color:#B91C1C">⚑ reported ${th.reports}×</span>` : ''}</h2>
+<div class="k" style="margin-bottom:1mm">People: ${esc(people(th))}</div>
+<table class="chat"><thead><tr><th style="width:24mm">Time</th><th style="width:36mm">From</th><th>Message</th><th style="width:5mm"></th></tr></thead><tbody>
+${th.messages.map((x) => `<tr${x.reported ? ' style="background:#FEF2F2"' : ''}><td class="k" style="white-space:nowrap">${at(x.at)}</td><td>${esc(x.sender)} <span class="k">(${ROLE[x.sender_type]})</span></td><td>${msgText(x)}</td><td>${x.reported ? '<b style="color:#B91C1C">⚑</b>' : ''}</td></tr>`).join('')}
+</tbody></table></section>`).join('')}
+<footer style="margin-top:3mm"><span>CONFIDENTIAL · Annex A to ${esc(report.report_no)} · for ${esc(report.authority_name)} case ${esc(report.case_reference)} only.</span><span>End of chat record · ${totalMsgs} messages</span></footer>
+</div>` : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(report.report_no)} · ${esc(t.txn_no)}</title>
 <style>
 @page { size: A4; margin: 0 }
@@ -116,6 +143,8 @@ table { width: 100%; border-collapse: collapse } th { text-align: left; color: #
 .pics img, .noimg { width: 100%; height: 15mm; object-fit: cover; border-radius: 3px; background: #EEF0F4; display: flex; align-items: center; justify-content: center; color: #9AA1AE; font-size: 8px }
 .cap { font-size: 7.5px; color: #374151 } .sig { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm } .sig div { border-top: 1px solid #111827; padding-top: 1mm }
 footer { border-top: 1px solid #D4D7DE; padding-top: 1mm; font-size: 7px; color: #5B6270; display: flex; justify-content: space-between; gap: 4mm }
+.annex { width: 210mm; padding: 8mm 9mm; break-before: page; page-break-before: always }
+.chat td { font-size: 9px } .chat tr { break-inside: avoid }
 ${report.revoked_at ? '.page::before { content: "REVOKED"; position: fixed; top: 40%; left: 20%; font-size: 90px; color: rgba(185,28,28,.18); transform: rotate(-25deg) }' : ''}
 </style></head><body><div class="page">
 <header style="display:flex;gap:4mm;align-items:flex-start;border-bottom:2px solid #111827;padding-bottom:2mm">
@@ -140,10 +169,11 @@ ${s.items.map((i, n) => `<tr><td>${itemImgs[n] ? `<img src="${itemImgs[n]}" alt=
 <section class="box"><h2>6 · Pictures: people, documents, evidence &amp; locations</h2>
 <div style="display:flex;gap:2.5mm"><div class="pics" style="flex:1">${pics.map(([cap], n) => `<div>${imgs[n] ? `<img src="${imgs[n]}" alt="${esc(cap)}">` : '<div class="noimg">no picture</div>'}<div class="cap"><b>${esc(cap)}</b></div></div>`).join('')}</div>
 <div style="width:62mm">${locationPlot(s)}<div class="cap">A shop · P pickup · C address · B delivered</div></div></div></section>
+${chatSummary}
 <div style="flex:1"></div>
 <section class="sig"><div><b>Prepared by</b> · ${esc(report.prepared_by)}<br><span class="k">signature / date</span></div><div><b>Checked by</b> · authorised officer<br><span class="k">name / rank / signature / date</span></div><div><b>Received by</b> · ${esc(report.authority_name)}<br><span class="k">official stamp</span></div></section>
-<footer><span>CONFIDENTIAL · personal data, for ${esc(report.authority_name)} case ${esc(report.case_reference)} only. Built from records that cannot be edited. ID numbers show the last 4 digits only.</span><span style="white-space:nowrap">Fingerprint SHA-256 ${esc(report.fingerprint_sha256.slice(0, 8))}…${esc(report.fingerprint_sha256.slice(-8))} · Page 1 of 1</span></footer>
-</div></body></html>`;
+<footer><span>CONFIDENTIAL · personal data, for ${esc(report.authority_name)} case ${esc(report.case_reference)} only. Built from records that cannot be edited. ID numbers show the last 4 digits only.</span><span style="white-space:nowrap">Fingerprint SHA-256 ${esc(report.fingerprint_sha256.slice(0, 8))}…${esc(report.fingerprint_sha256.slice(-8))} · ${chats.length ? 'Page 1 · chat record in Annex A' : 'Page 1 of 1'}</span></footer>
+</div>${annex}</body></html>`;
 }
 
 export function adminReportsRouter({ pool, config }) {
