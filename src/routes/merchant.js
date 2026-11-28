@@ -6,7 +6,7 @@ import { accountAuth } from '../auth.js';
 import { randomToken, last4 } from '../security.js';
 import { str, int, num, oneOf, bool, phone, coords, date, id, paramId } from '../validate.js';
 import { assertOwnFile } from './files.js';
-import { merchantContext, need, ownerOnly, logActivity, diff, requireSetting } from '../control.js';
+import { merchantContext, need, ownerOnly, logActivity, diff, requireSetting, createPresetRoles } from '../control.js';
 
 const newPickupCode = () => randomToken(12);
 const newTrackingCode = () => randomToken(6).toUpperCase().replace(/[^A-Z0-9]/g, 'X');

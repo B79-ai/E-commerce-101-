@@ -107,3 +107,25 @@ export function maintenanceGate(pool) {
 export function seatCheck(used, limit) {
   if (used >= limit) throw conflict(`All ${limit} sub-account seats are used — turn someone off or ask for more seats`);
 }
+
+/** The 4 preset roles every new shop starts with (they can be edited on the Role control screen). */
+export const PRESET_ROLES = [
+  { preset: 'manager', name: 'Manager', refund: 100000,
+    access: { reports: 'edit', products: 'edit', orders: 'edit', deliveries: 'edit', returns: 'edit', handback: 'edit', shop_settings: 'view' } },
+  { preset: 'sales', name: 'Sales', refund: 0,
+    access: { reports: 'view', products: 'view', orders: 'edit', deliveries: 'view', returns: 'view', handback: 'none', shop_settings: 'none' } },
+  { preset: 'stock', name: 'Stock', refund: 0,
+    access: { reports: 'view', products: 'edit', orders: 'view', deliveries: 'none', returns: 'view', handback: 'none', shop_settings: 'none' } },
+  { preset: 'delivery_coordinator', name: 'Delivery coordinator', refund: 0,
+    access: { reports: 'none', products: 'view', orders: 'view', deliveries: 'edit', returns: 'none', handback: 'edit', shop_settings: 'none' } },
+];
+
+export async function createPresetRoles(db, merchantId, createdBy) {
+  for (const r of PRESET_ROLES) {
+    await db.query(
+      `INSERT INTO merchant_roles (merchant_id, name, preset, access, refund_limit_cents, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (merchant_id, name) DO NOTHING`,
+      [merchantId, r.name, r.preset, JSON.stringify(r.access), r.refund, createdBy],
+    );
+  }
+}
