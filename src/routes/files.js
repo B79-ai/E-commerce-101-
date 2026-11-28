@@ -8,7 +8,7 @@ import { accountAuth, customerAuth } from '../auth.js';
 import { oneOf, paramId } from '../validate.js';
 
 const ACCOUNT_KINDS = ['profile_photo', 'shop_logo', 'product_photo', 'business_license', 'company_registration',
-  'id_card_front', 'id_card_back', 'delivery_proof', 'cod_proof', 'handback_photo'];
+  'id_card_front', 'id_card_back', 'delivery_proof', 'cod_proof', 'handback_photo', 'selfie', 'shop_photo', 'pickup_photo'];
 const CUSTOMER_KINDS = ['return_photo'];
 
 const TYPES = {

@@ -123,16 +123,20 @@ export function deliveryRouter({ pool, cipher }) {
   r.post('/pickup/confirm', ah(async (req, res) => {
     const code = pickupCode(req.body);
     const ids = idList(req.body, 'delivery_ids');
+    const at = coords(req.body);                                   // rider's GPS at pickup (shown on the transaction report)
+    const pickupPhoto = await assertOwnFile(pool, id(req.body, 'pickup_photo_file_id'), me(req), ['pickup_photo'], 'pickup_photo_file_id');
     const taken = await withTx(pool, async (c) => {
       const p = await loadApprovedPartner(c, req.account.id);
       const m = await merchantByPickupCode(c, code);
       const { rows } = await c.query(
-        `UPDATE deliveries SET delivery_partner_id = $3, status = 'picked_up', picked_up_at = now(), updated_at = now()
+        `UPDATE deliveries SET delivery_partner_id = $3, status = 'picked_up', picked_up_at = now(), updated_at = now(),
+                pickup_latitude = $4, pickup_longitude = $5, pickup_photo_file_id = $6
           WHERE id = ANY($1) AND merchant_id = $2 AND status = 'created' AND delivery_partner_id IS NULL
-          RETURNING id, order_id`, [ids, m.id, p.id]);
+          RETURNING id, order_id`, [ids, m.id, p.id, at.lat, at.lng, pickupPhoto]);
       if (rows.length !== ids.length) throw conflict('Some parcels are not available for pickup any more — scan again');
       for (const d of rows) {
-        await addDeliveryEvent(c, d.id, { actor: 'delivery', accountId: req.account.id, type: 'picked_up' });
+        await addDeliveryEvent(c, d.id, { actor: 'delivery', accountId: req.account.id, type: 'picked_up',
+          details: at.lat === null ? {} : { latitude: at.lat, longitude: at.lng } });
         if (d.order_id) {
           await c.query(`UPDATE orders SET status = 'out_for_delivery', updated_at = now() WHERE id = $1`, [d.order_id]);
           const { rows: [o] } = await c.query('SELECT customer_id FROM orders WHERE id = $1', [d.order_id]);
@@ -197,6 +201,8 @@ export function deliveryRouter({ pool, cipher }) {
     const proofPhoto = await assertOwnFile(pool, id(b, 'proof_photo_file_id', { required: true }), owner,
       ['delivery_proof'], 'proof_photo_file_id');
     const proofComment = str(b, 'proof_comment', { max: 1000 });
+    const at = coords(b);                                          // rider's GPS at the door
+    const accuracy = int(b, 'location_accuracy_m', { min: 0, max: 100000 });
     const d = await withTx(pool, async (c) => {
       const d0 = await ownDelivery(c, req);
       if (!['picked_up', 'out_for_delivery'].includes(d0.status)) throw conflict(`Delivery is ${d0.status}`);
@@ -208,16 +214,17 @@ export function deliveryRouter({ pool, cipher }) {
           proof: await assertOwnFile(c, id(b, 'cod_proof_file_id', { required: true }), owner, ['cod_proof'], 'cod_proof_file_id'),
         };
         if (cod.collected !== d0.cod_amount_cents) {
-          throw bad(`Collect exactly ${(d0.cod_amount_cents / 100).toFixed(2)} — or report a problem instead`);
+          throw bad(`Collect exactly ${d0.cod_amount_cents.toLocaleString('en-US')} — or report a problem instead`);
         }
       }
       const { rows: [u] } = await c.query(
         `UPDATE deliveries SET status = 'delivered', delivered_at = now(), proof_photo_file_id = $2, proof_comment = $3,
-                cod_method = $4, cod_collected_cents = $5, cod_proof_file_id = $6, updated_at = now()
+                cod_method = $4, cod_collected_cents = $5, cod_proof_file_id = $6, updated_at = now(),
+                delivered_latitude = $7, delivered_longitude = $8, delivered_accuracy_m = $9
           WHERE id = $1 RETURNING *`,
-        [d0.id, proofPhoto, proofComment, cod.method, cod.collected, cod.proof]);
+        [d0.id, proofPhoto, proofComment, cod.method, cod.collected, cod.proof, at.lat, at.lng, accuracy]);
       await addDeliveryEvent(c, u.id, { actor: 'delivery', accountId: req.account.id, type: 'delivered',
-        details: { cod_method: cod.method, cod_collected_cents: cod.collected } });
+        details: { cod_method: cod.method, cod_collected_cents: cod.collected, latitude: at.lat, longitude: at.lng } });
       if (u.order_id) {
         const { rows: [o] } = await c.query(
           `UPDATE orders SET status = 'delivered', updated_at = now() WHERE id = $1 RETURNING customer_id`, [u.order_id]);

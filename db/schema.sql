@@ -1359,3 +1359,174 @@ CREATE OR REPLACE VIEW dining_table_status AS
 -- Table QR codes are printed on the table for everyone to see, so the code itself is kept (to reprint the card);
 -- "Make new code" replaces it and the old card stops working.
 ALTER TABLE dining_tables ADD COLUMN IF NOT EXISTS qr_code TEXT UNIQUE CHECK (qr_code ~ '^[A-Za-z0-9_-]{8,40}$');
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- v5 · Transaction report for authorities: one printed page per transaction.
+-- Transaction numbers, GPS + photo at pickup and delivery, and a record of every
+-- report printed (frozen copy of the data, fingerprint, QR code to check it is genuine).
+-- ═════════════════════════════════════════════════════════════════════════════
+
+-- Pictures used on the report.
+ALTER TABLE files DROP CONSTRAINT IF EXISTS files_kind_check;
+ALTER TABLE files ADD CONSTRAINT files_kind_check CHECK (kind IN (
+  'profile_photo', 'selfie', 'shop_logo', 'shop_photo', 'product_photo', 'business_license', 'company_registration',
+  'id_card_front', 'id_card_back', 'pickup_photo', 'delivery_proof', 'cod_proof', 'handback_photo', 'return_photo',
+  'buyer_business_license', 'fleet_license', 'fleet_registration', 'fleet_owner_id',
+  'chat_photo', 'service_photo', 'service_video', 'invoice_pdf', 'report_pdf'));
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS selfie_file_id BIGINT REFERENCES files(id) ON DELETE SET NULL;   -- photo taken at sign-up
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS shop_photo_file_id BIGINT REFERENCES files(id) ON DELETE SET NULL;
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS owner_id_number_enc TEXT;      -- encrypted; the report shows the last 4 only
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS owner_id_last4 TEXT CHECK (owner_id_last4 ~ '^[0-9A-Za-z]{1,4}$');
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS owner_id_file_id BIGINT REFERENCES files(id) ON DELETE SET NULL;
+
+-- Where and when the parcel was picked up and delivered (from the rider's phone GPS).
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS pickup_latitude NUMERIC(9, 6) CHECK (pickup_latitude BETWEEN -90 AND 90);
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS pickup_longitude NUMERIC(9, 6) CHECK (pickup_longitude BETWEEN -180 AND 180);
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS pickup_photo_file_id BIGINT REFERENCES files(id) ON DELETE SET NULL;
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS delivered_latitude NUMERIC(9, 6) CHECK (delivered_latitude BETWEEN -90 AND 90);
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS delivered_longitude NUMERIC(9, 6) CHECK (delivered_longitude BETWEEN -180 AND 180);
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS delivered_accuracy_m INTEGER CHECK (delivered_accuracy_m >= 0);
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS route_km NUMERIC(6, 2) CHECK (route_km >= 0);
+
+-- Straight-line distance in metres (used for "delivered 8 m from the address").
+CREATE OR REPLACE FUNCTION gps_distance_m(lat1 NUMERIC, lng1 NUMERIC, lat2 NUMERIC, lng2 NUMERIC) RETURNS INTEGER
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN lat1 IS NULL OR lng1 IS NULL OR lat2 IS NULL OR lng2 IS NULL THEN NULL ELSE
+    round(6371000 * 2 * asin(sqrt(power(sin(radians(lat2 - lat1) / 2), 2)
+      + cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lng2 - lng1) / 2), 2))))::int END
+$$;
+
+-- Every order gets a transaction number, e.g. TXN-2026-11-001042 (month it was placed + order id).
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS txn_no TEXT UNIQUE;
+CREATE OR REPLACE FUNCTION orders_txn_no() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.txn_no := 'TXN-' || to_char(NEW.created_at AT TIME ZONE 'UTC', 'YYYY-MM') || '-' || lpad(NEW.id::text, 6, '0');
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS orders_set_txn_no ON orders;
+CREATE TRIGGER orders_set_txn_no BEFORE INSERT ON orders FOR EACH ROW EXECUTE FUNCTION orders_txn_no();
+CREATE OR REPLACE FUNCTION orders_txn_no_fixed() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.txn_no IS DISTINCT FROM OLD.txn_no AND OLD.txn_no IS NOT NULL THEN RAISE EXCEPTION 'transaction numbers never change'; END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS orders_txn_no_fixed ON orders;
+CREATE TRIGGER orders_txn_no_fixed BEFORE UPDATE OF txn_no ON orders FOR EACH ROW EXECUTE FUNCTION orders_txn_no_fixed();
+UPDATE orders SET txn_no = 'TXN-' || to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM') || '-' || lpad(id::text, 6, '0') WHERE txn_no IS NULL;
+
+-- History categories: printing a report for an authority is recorded too.
+ALTER TABLE activity_log DROP CONSTRAINT IF EXISTS activity_log_category_check;
+ALTER TABLE activity_log ADD CONSTRAINT activity_log_category_check CHECK (category IN (
+  'orders', 'products', 'money', 'deliveries', 'returns', 'team', 'settings', 'account',
+  'areas', 'wholesale', 'walk_in', 'service', 'chat', 'fleet', 'sync', 'reports'));
+
+-- Everything the one-page report shows, collected from the records in one call.
+-- ID numbers are never included in full (last 4 only); file ids point to the pictures.
+CREATE OR REPLACE FUNCTION transaction_snapshot(p_order_id BIGINT) RETURNS JSONB LANGUAGE sql STABLE AS $$
+  SELECT jsonb_build_object(
+    'transaction', jsonb_build_object('txn_no', o.txn_no, 'order_id', o.id, 'order_type', o.order_type,
+        'is_wholesale', o.is_wholesale, 'status', o.status, 'placed_at', o.created_at, 'currency', m.currency,
+        'timezone', m.timezone, 'payment_method', o.payment_method, 'subtotal', o.subtotal_cents, 'delivery_fee', o.delivery_fee_cents,
+        'total', o.total_cents, 'customer_note', o.customer_note),
+    'merchant', jsonb_build_object('id', m.id, 'name', m.name, 'handle', m.handle, 'owner_name', ma.full_name,
+        'owner_phone', ma.phone, 'owner_id_last4', m.owner_id_last4,
+        'license_number', m.license_number, 'license_expiry', m.license_expiry, 'registration_number', m.registration_number,
+        'verification_status', m.verification_status, 'verified_at', m.verification_decided_at,
+        'address', m.shop_address, 'latitude', m.shop_latitude, 'longitude', m.shop_longitude,
+        'photos', jsonb_build_object('shop', m.shop_photo_file_id, 'owner_selfie', ma.selfie_file_id, 'owner_id_card', m.owner_id_file_id,
+                                     'license', m.license_file_id, 'registration', m.registration_file_id)),
+    'customer', jsonb_build_object('id', c.id, 'name', COALESCE(o.contact_name, c.full_name), 'phone', COALESCE(o.contact_phone, c.phone),
+        'telegram_user_id', c.telegram_user_id, 'telegram_username', c.telegram_username, 'account_type', c.account_type,
+        'business_name', c.business_name, 'customer_since', c.created_at,
+        'address', o.address_text, 'latitude', o.latitude, 'longitude', o.longitude,
+        'table', (SELECT label FROM dining_tables WHERE id = o.table_id)),
+    'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('product_id', i.product_id, 'name', i.product_name, 'sku', p.sku, 'barcode', p.gtin,
+        'quantity', i.quantity, 'unit_price', i.unit_price_cents, 'amount', i.quantity * i.unit_price_cents, 'price_kind', i.price_kind,
+        'warranty_days', i.warranty_days, 'photo', p.image_file_id) ORDER BY i.id)
+        FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id), '[]'::jsonb),
+    'delivery', (SELECT jsonb_build_object('delivery_id', d.id, 'tracking_code', d.tracking_code, 'status', d.status,
+        'rider_name', ra.full_name, 'rider_phone', ra.phone, 'rider_id_last4', dp.id_number_last4,
+        'rider_verified_at', dp.verification_decided_at, 'company', dc.name, 'company_registration', dc.registration_number,
+        'picked_up_at', d.picked_up_at, 'pickup_latitude', d.pickup_latitude, 'pickup_longitude', d.pickup_longitude,
+        'delivered_at', d.delivered_at, 'delivered_latitude', d.delivered_latitude, 'delivered_longitude', d.delivered_longitude,
+        'delivered_m_from_address', gps_distance_m(d.delivered_latitude, d.delivered_longitude, o.latitude, o.longitude),
+        'route_km', d.route_km, 'cod_amount', d.cod_amount_cents, 'cod_collected', d.cod_collected_cents, 'cod_method', d.cod_method,
+        'handback', (SELECT jsonb_build_object('status', h.status, 'cash_received', h.cash_received_cents, 'confirmed_at', h.confirmed_at,
+                       'confirmed_by', (SELECT full_name FROM accounts WHERE id = h.confirmed_by_account_id))
+                     FROM handbacks h WHERE h.id = d.handback_id),
+        'photos', jsonb_build_object('rider_selfie', ra.selfie_file_id, 'rider_id_card', dp.id_front_file_id,
+                     'pickup', d.pickup_photo_file_id, 'proof_of_delivery', d.proof_photo_file_id, 'cash', d.cod_proof_file_id))
+      FROM deliveries d
+      LEFT JOIN delivery_partners dp ON dp.id = d.delivery_partner_id
+      LEFT JOIN accounts ra ON ra.id = dp.account_id
+      LEFT JOIN delivery_companies dc ON dc.id = dp.company_id
+     WHERE d.order_id = o.id),
+    'timeline', COALESCE((SELECT jsonb_agg(e ORDER BY e->>'at') FROM (
+        SELECT jsonb_build_object('at', a.created_at, 'what', a.summary, 'who', a.actor_name, 'source', 'activity') AS e
+          FROM activity_log a WHERE a.entity_type = 'order' AND a.entity_id = o.id
+        UNION ALL
+        SELECT jsonb_build_object('at', de.created_at, 'what', de.type, 'who', COALESCE(ea.full_name, de.actor), 'source', 'delivery',
+                                  'details', de.details)
+          FROM delivery_events de JOIN deliveries d2 ON d2.id = de.delivery_id LEFT JOIN accounts ea ON ea.id = de.actor_account_id
+         WHERE d2.order_id = o.id) t), '[]'::jsonb),
+    'related', jsonb_build_object(
+        'returns', (SELECT count(*) FROM returns WHERE order_id = o.id),
+        'service_requests', (SELECT count(*) FROM service_requests WHERE order_id = o.id),
+        'chat_reports', (SELECT count(*) FROM chat_reports r JOIN chat_threads t ON t.id = r.thread_id WHERE t.order_id = o.id))
+  )
+  FROM orders o
+  JOIN merchants m ON m.id = o.merchant_id
+  JOIN accounts ma ON ma.id = m.account_id
+  LEFT JOIN customers c ON c.id = o.customer_id
+  WHERE o.id = p_order_id
+$$;
+
+-- Every report printed for an authority. The data is frozen at print time and can never be changed;
+-- the QR on the paper holds a code that opens a check page (genuine? revoked?).
+CREATE TABLE IF NOT EXISTS authority_reports (
+  id                 BIGSERIAL PRIMARY KEY,
+  report_no          TEXT NOT NULL UNIQUE,                       -- RPT-2026-0317
+  order_id           BIGINT NOT NULL REFERENCES orders(id),
+  txn_no             TEXT NOT NULL,
+  authority_name     TEXT NOT NULL CHECK (char_length(authority_name) BETWEEN 2 AND 200),   -- who asked
+  case_reference     TEXT NOT NULL CHECK (char_length(case_reference) BETWEEN 1 AND 100),
+  request_note       TEXT CHECK (char_length(request_note) <= 1000),
+  prepared_by        TEXT NOT NULL CHECK (char_length(prepared_by) BETWEEN 2 AND 120),       -- admin who printed it
+  snapshot           JSONB NOT NULL,                             -- exactly what was printed
+  fingerprint_sha256 TEXT NOT NULL CHECK (fingerprint_sha256 ~ '^[0-9a-f]{64}$'),
+  verify_code        TEXT NOT NULL UNIQUE CHECK (verify_code ~ '^[A-Za-z0-9_-]{16,40}$'), -- printed in the QR; only says genuine / revoked
+  pdf_file_id        BIGINT REFERENCES files(id) ON DELETE SET NULL,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  revoked_at         TIMESTAMPTZ,                                -- e.g. printed for the wrong case
+  revoke_reason      TEXT CHECK (char_length(revoke_reason) <= 500),
+  CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL))
+);
+CREATE INDEX IF NOT EXISTS authority_reports_order ON authority_reports (order_id, created_at DESC);
+CREATE SEQUENCE IF NOT EXISTS authority_report_seq;          -- RPT-<year>-<number>
+
+CREATE OR REPLACE FUNCTION authority_reports_frozen() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'printed reports cannot be deleted (revoke instead)'; END IF;
+  IF NEW.snapshot IS DISTINCT FROM OLD.snapshot OR NEW.fingerprint_sha256 IS DISTINCT FROM OLD.fingerprint_sha256
+     OR NEW.report_no IS DISTINCT FROM OLD.report_no OR NEW.order_id IS DISTINCT FROM OLD.order_id OR NEW.txn_no IS DISTINCT FROM OLD.txn_no
+     OR NEW.authority_name IS DISTINCT FROM OLD.authority_name OR NEW.case_reference IS DISTINCT FROM OLD.case_reference
+     OR NEW.prepared_by IS DISTINCT FROM OLD.prepared_by OR NEW.created_at IS DISTINCT FROM OLD.created_at
+     OR NEW.verify_code IS DISTINCT FROM OLD.verify_code
+     OR (OLD.revoked_at IS NOT NULL AND (NEW.revoked_at IS DISTINCT FROM OLD.revoked_at OR NEW.revoke_reason IS DISTINCT FROM OLD.revoke_reason)) THEN
+    RAISE EXCEPTION 'a printed report cannot be changed (only revoked once, or its PDF attached)';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS authority_reports_no_change ON authority_reports;
+CREATE TRIGGER authority_reports_no_change BEFORE UPDATE OR DELETE ON authority_reports
+  FOR EACH ROW EXECUTE FUNCTION authority_reports_frozen();
+-- The report's transaction number must match its order.
+CREATE OR REPLACE FUNCTION authority_reports_txn_matches() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM orders WHERE id = NEW.order_id AND txn_no = NEW.txn_no) THEN
+    RAISE EXCEPTION 'transaction number does not match the order';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS authority_reports_txn ON authority_reports;
+CREATE TRIGGER authority_reports_txn BEFORE INSERT ON authority_reports FOR EACH ROW EXECUTE FUNCTION authority_reports_txn_matches();

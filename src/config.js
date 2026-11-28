@@ -12,6 +12,7 @@ export function loadConfig(env = process.env) {
     allowedOrigins: (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
     trustProxy: env.TRUST_PROXY === '1',
     smsWebhookUrl: env.SMS_WEBHOOK_URL || '',
+    publicBaseUrl: env.PUBLIC_BASE_URL || '',   // e.g. https://api.example.com — used in the QR on printed reports
     production: env.NODE_ENV === 'production',
   };
   const missing = ['databaseUrl', 'botToken', 'dataEncryptionKey'].filter((k) => !config[k]);
