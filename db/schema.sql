@@ -1657,3 +1657,89 @@ LANGUAGE sql STABLE AS $$
     FROM base
    ORDER BY units DESC, amount DESC, name
 $$;
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- v8 · How each sale was paid: cash, bank / transfer, credit (pay later) or not paid yet.
+-- ═════════════════════════════════════════════════════════════════════════════
+-- Credit = the buyer pays later. We only record what is owed; the money goes straight to the merchant.
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_method_check;
+ALTER TABLE orders ADD CONSTRAINT orders_payment_method_check CHECK (payment_method IN ('cod', 'prepaid', 'pay_at_counter', 'credit'));
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS credit_due_date DATE;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS credit_settled_at TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS credit_settled_method TEXT CHECK (credit_settled_method IN ('cash', 'bank'));
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_credit_fields;
+ALTER TABLE orders ADD CONSTRAINT orders_credit_fields CHECK (
+  (payment_method = 'credit' AND credit_due_date IS NOT NULL) OR (payment_method <> 'credit' AND credit_due_date IS NULL AND credit_settled_at IS NULL));
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_credit_settled_pair;
+ALTER TABLE orders ADD CONSTRAINT orders_credit_settled_pair CHECK ((credit_settled_at IS NULL) = (credit_settled_method IS NULL));
+
+ALTER TABLE offline_sales DROP CONSTRAINT IF EXISTS offline_sales_payment_method_check;
+ALTER TABLE offline_sales ADD CONSTRAINT offline_sales_payment_method_check
+  CHECK (payment_method IN ('cash', 'kpay', 'wavepay', 'bank_transfer', 'credit', 'other'));
+ALTER TABLE offline_sales ADD COLUMN IF NOT EXISTS credit_due_date DATE;
+ALTER TABLE offline_sales ADD COLUMN IF NOT EXISTS credit_settled_at TIMESTAMPTZ;
+ALTER TABLE offline_sales ADD COLUMN IF NOT EXISTS credit_settled_method TEXT CHECK (credit_settled_method IN ('cash', 'bank'));
+ALTER TABLE offline_sales DROP CONSTRAINT IF EXISTS offline_sales_credit_fields;
+ALTER TABLE offline_sales ADD CONSTRAINT offline_sales_credit_fields CHECK (
+  (payment_method = 'credit' AND credit_due_date IS NOT NULL AND customer_label IS NOT NULL)    -- credit needs to know who owes
+  OR (payment_method <> 'credit' AND credit_due_date IS NULL AND credit_settled_at IS NULL));
+ALTER TABLE offline_sales DROP CONSTRAINT IF EXISTS offline_sales_credit_settled_pair;
+ALTER TABLE offline_sales ADD CONSTRAINT offline_sales_credit_settled_pair CHECK ((credit_settled_at IS NULL) = (credit_settled_method IS NULL));
+
+-- A dine-in bill records how it was paid at the counter.
+ALTER TABLE dining_sessions ADD COLUMN IF NOT EXISTS paid_method TEXT CHECK (paid_method IN ('cash', 'bank', 'credit'));
+
+-- Every product line sold, with how it was paid:
+--   cash   = cash on delivery collected in cash, walk-in cash, dine-in paid in cash
+--   bank   = paid online, KPay / WavePay / bank transfer, cash-on-delivery paid by transfer or wallet
+--   credit = buyer pays later (credit_open = not settled yet)
+--   unpaid = cash on delivery not collected yet, or a dine-in bill still open
+--   other  = walk-in sale marked "other"
+CREATE OR REPLACE VIEW product_sales_lines AS
+  SELECT o.merchant_id, i.product_id, i.product_name, o.created_at AS sold_at, i.quantity, (i.quantity * i.unit_price_cents)::bigint AS amount_cents,
+         CASE o.payment_method
+           WHEN 'credit' THEN 'credit'
+           WHEN 'prepaid' THEN 'bank'
+           WHEN 'cod' THEN CASE d.cod_method WHEN 'cash' THEN 'cash' WHEN 'transfer' THEN 'bank' WHEN 'wallet' THEN 'bank' ELSE 'unpaid' END
+           ELSE COALESCE(ds.paid_method, 'unpaid') END AS pay_type,
+         (o.payment_method = 'credit' AND o.credit_settled_at IS NULL) AS credit_open,
+         'app'::text AS channel, o.id AS ref_id
+    FROM order_items i JOIN orders o ON o.id = i.order_id
+    LEFT JOIN deliveries d ON d.order_id = o.id
+    LEFT JOIN dining_sessions ds ON ds.id = o.dining_session_id
+   WHERE o.status NOT IN ('cancelled', 'returned')
+  UNION ALL
+  SELECT s.merchant_id, i.product_id, i.product_name, s.sold_at, i.quantity, (i.quantity * i.unit_price_cents)::bigint,
+         CASE s.payment_method WHEN 'cash' THEN 'cash' WHEN 'credit' THEN 'credit' WHEN 'other' THEN 'other' ELSE 'bank' END,
+         (s.payment_method = 'credit' AND s.credit_settled_at IS NULL), 'walk_in', s.id
+    FROM offline_sale_items i JOIN offline_sales s ON s.id = i.sale_id;
+
+-- Sales amount of each product split by payment type, for a period.
+CREATE OR REPLACE FUNCTION product_sales_by_payment(p_merchant BIGINT, p_from TIMESTAMPTZ, p_to TIMESTAMPTZ)
+RETURNS TABLE (product_id BIGINT, amount_cents BIGINT, cash_cents BIGINT, bank_cents BIGINT, credit_cents BIGINT,
+               credit_open_cents BIGINT, unpaid_cents BIGINT, other_cents BIGINT)
+LANGUAGE sql STABLE AS $$
+  SELECT product_id, SUM(amount_cents)::bigint,
+         COALESCE(SUM(amount_cents) FILTER (WHERE pay_type = 'cash'), 0)::bigint,
+         COALESCE(SUM(amount_cents) FILTER (WHERE pay_type = 'bank'), 0)::bigint,
+         COALESCE(SUM(amount_cents) FILTER (WHERE pay_type = 'credit'), 0)::bigint,
+         COALESCE(SUM(amount_cents) FILTER (WHERE pay_type = 'credit' AND credit_open), 0)::bigint,
+         COALESCE(SUM(amount_cents) FILTER (WHERE pay_type = 'unpaid'), 0)::bigint,
+         COALESCE(SUM(amount_cents) FILTER (WHERE pay_type = 'other'), 0)::bigint
+    FROM product_sales_lines
+   WHERE merchant_id = p_merchant AND sold_at >= p_from AND sold_at < p_to
+   GROUP BY product_id
+$$;
+
+-- Money still owed on credit, per buyer (orders and walk-in sales).
+CREATE OR REPLACE VIEW credit_outstanding AS
+  SELECT o.merchant_id, 'order'::text AS source, o.id AS ref_id, o.txn_no AS ref_no,
+         COALESCE(c.business_name, o.contact_name, c.full_name) AS buyer, o.total_cents AS amount_cents,
+         o.created_at AS sold_at, o.credit_due_date AS due_date, (o.credit_due_date < current_date) AS overdue
+    FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
+   WHERE o.payment_method = 'credit' AND o.credit_settled_at IS NULL AND o.status NOT IN ('cancelled', 'returned')
+  UNION ALL
+  SELECT s.merchant_id, 'walk_in', s.id, 'W-' || lpad(s.sale_no::text, 3, '0'), s.customer_label, s.total_cents,
+         s.sold_at, s.credit_due_date, (s.credit_due_date < current_date)
+    FROM offline_sales s
+   WHERE s.payment_method = 'credit' AND s.credit_settled_at IS NULL;

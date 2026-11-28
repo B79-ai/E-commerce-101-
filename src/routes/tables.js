@@ -200,6 +200,7 @@ body { margin: 0; font-family: Arial, sans-serif; }
   r.post('/:id/close', need('orders', 'edit'), ah(async (req, res) => {
     const t = await tableOf(pool, req.ctx.merchantId, paramId(req.params.id));
     const paid = int(req.body || {}, 'paid_cents', { min: 0, max: 1_000_000_000 });
+    const method = oneOf(req.body || {}, 'paid_method', ['cash', 'bank', 'credit'], { def: 'cash' });   // how the bill was paid
     const out = await withTx(pool, async (c) => {
       const { rows: [s] } = await c.query('SELECT * FROM dining_sessions WHERE table_id = $1 AND closed_at IS NULL FOR UPDATE', [t.id]);
       if (!s) throw conflict('This table has no open bill');
@@ -209,11 +210,11 @@ body { margin: 0; font-family: Arial, sans-serif; }
            FROM orders WHERE dining_session_id = $1`, [s.id]);
       if (waiting) throw conflict('Some rounds are not confirmed yet — confirm or cancel them first');
       const amount = paid ?? bill;
-      await c.query('UPDATE dining_sessions SET closed_at = now(), paid_cents = $2, closed_by = $3 WHERE id = $1', [s.id, amount, req.account.id]);
+      await c.query('UPDATE dining_sessions SET closed_at = now(), paid_cents = $2, closed_by = $3, paid_method = $4 WHERE id = $1', [s.id, amount, req.account.id, method]);
       await c.query(`UPDATE table_calls SET status = 'done', done_at = now(), done_by = $2 WHERE table_id = $1 AND status = 'open'`, [t.id, req.account.id]);
       await logActivity(c, req, { category: 'money', action: 'dine_in.paid', entityType: 'dining_table', entityId: t.id,
-        summary: `Table ${t.label} paid ${ks(amount)} (bill ${ks(bill)})`, changes: { bill_cents: { to: bill }, paid_cents: { to: amount } } });
-      return { session_id: s.id, bill_cents: bill, paid_cents: amount };
+        summary: `Table ${t.label} paid ${ks(amount)} by ${method} (bill ${ks(bill)})`, changes: { bill_cents: { to: bill }, paid_cents: { to: amount }, paid_method: { to: method } } });
+      return { session_id: s.id, bill_cents: bill, paid_cents: amount, paid_method: method };
     });
     res.json(out);
   }));

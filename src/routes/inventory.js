@@ -28,9 +28,15 @@ export function merchantInventoryRouter({ pool }) {
     const days = int(req.query.days === undefined ? {} : { days: Number(req.query.days) }, 'days', { min: 1, max: 365, def: 30 });
     const { rows } = await pool.query(
       `SELECT * FROM inventory_report($1, now() - make_interval(days => $2), now())`, [req.ctx.merchantId, days]);
+    const { rows: payRows } = await pool.query(
+      `SELECT * FROM product_sales_by_payment($1, now() - make_interval(days => $2), now())`, [req.ctx.merchantId, days]);
+    const pay = new Map(payRows.map((x) => [String(x.product_id), x]));
+    const PAY_KEYS = ['cash_cents', 'bank_cents', 'credit_cents', 'credit_open_cents', 'unpaid_cents', 'other_cents'];
     const products = rows.map((p) => {
+      const pp = pay.get(String(p.product_id));
       const out = { ...p, average_stock: num(p.average_stock), turnover: num(p.turnover), days_of_stock: num(p.days_of_stock),
-        stock_value_cents: num(p.stock_value_cents), amount_cents: num(p.amount_cents) };
+        stock_value_cents: num(p.stock_value_cents), amount_cents: num(p.amount_cents),
+        payments: Object.fromEntries(PAY_KEYS.map((k) => [k, pp ? Number(pp[k]) : 0])) };
       out.state = p.stock_now === 0 ? 'out_of_stock' : (p.stock_now <= p.reorder_level ? 'reorder' : 'ok');
       out.speed = classify(out.turnover, p.units_sold);
       return out;
@@ -46,10 +52,39 @@ export function merchantInventoryRouter({ pool }) {
         units_sold: sold,
         amount_cents: products.reduce((s, p) => s + p.amount_cents, 0),
         turnover: avgStock ? Math.round((sold / avgStock) * 100) / 100 : null,
+        payments: Object.fromEntries(PAY_KEYS.map((k) => [k, products.reduce((s, p) => s + p.payments[k], 0)])),
       },
       products,                                                    // already ranked: most sold first
       least_sold: products.filter((p) => p.stock_now > 0 || p.units_sold > 0).slice(-3).reverse(),
     });
+  }));
+
+  // Money still owed on credit (who, how much, due date, overdue), oldest due first.
+  r.get('/credits', need('reports', 'view'), ah(async (req, res) => {
+    const { rows } = await pool.query(
+      `SELECT source, ref_id, ref_no, buyer, amount_cents, sold_at, to_char(due_date, 'YYYY-MM-DD') AS due_date, overdue
+         FROM credit_outstanding WHERE merchant_id = $1 ORDER BY due_date, ref_id`, [req.ctx.merchantId]);
+    const credits = rows.map((x) => ({ ...x, amount_cents: Number(x.amount_cents) }));
+    res.json({ credits, total_cents: credits.reduce((s, x) => s + x.amount_cents, 0),
+      overdue_cents: credits.filter((x) => x.overdue).reduce((s, x) => s + x.amount_cents, 0) });
+  }));
+
+  // The buyer paid what they owed (in cash or by bank) — the sale stays "credit", marked settled.
+  r.post('/credits/:source/:id/settle', need('orders', 'edit'), ah(async (req, res) => {
+    const source = oneOf(req.params, 'source', ['order', 'walk_in'], { required: true });
+    const method = oneOf(req.body || {}, 'method', ['cash', 'bank'], { required: true });
+    const table = source === 'order' ? 'orders' : 'offline_sales';
+    const out = await withTx(pool, async (c) => {
+      const { rows: [x] } = await c.query(
+        `UPDATE ${table} SET credit_settled_at = now(), credit_settled_method = $3
+          WHERE id = $1 AND merchant_id = $2 AND payment_method = 'credit' AND credit_settled_at IS NULL
+          RETURNING id, total_cents`, [paramId(req.params.id), req.ctx.merchantId, method]);
+      if (!x) throw notFound('No open credit with this number');
+      await logActivity(c, req, { category: 'money', action: 'credit.settled', entityType: source === 'order' ? 'order' : 'offline_sale', entityId: x.id,
+        summary: `Credit of ${Number(x.total_cents).toLocaleString('en-US')} Ks paid (${method})` });
+      return x;
+    });
+    res.json({ settled: { source, id: out.id, method } });
   }));
 
   r.post('/:productId/adjust', need('products', 'edit'), ah(async (req, res) => {
