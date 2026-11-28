@@ -1,7 +1,7 @@
 // Access control for merchant owners and sub-accounts, app-wide switches, and the activity history.
 import { HttpError, forbidden, conflict } from './errors.js';
 
-export const AREAS = ['reports', 'products', 'orders', 'deliveries', 'returns', 'handback', 'shop_settings'];
+export const AREAS = ['reports', 'products', 'orders', 'deliveries', 'returns', 'handback', 'shop_settings', 'wholesale', 'walk_in', 'service'];
 const RANK = { none: 0, view: 1, edit: 2 };
 
 /**

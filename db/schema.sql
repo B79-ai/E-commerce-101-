@@ -418,3 +418,577 @@ INSERT INTO app_settings (key, enabled) VALUES
   ('merchant_signups', TRUE), ('delivery_signups', TRUE), ('customer_ordering', TRUE),
   ('cash_on_delivery', TRUE), ('ai_product_scan', TRUE), ('maintenance_mode', FALSE)
 ON CONFLICT (key) DO NOTHING;
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- v2 · Everything designed after the first version: Ks currency, selling areas,
+-- availability, shop invite links, delivery companies, walk-in sales, wholesale (B2B),
+-- invoices, in-app chat + reports, after-sale service (warranty), offline sync,
+-- online status, and report views (popular products, low stock, app vs walk-in).
+-- Every statement below can run again safely.
+-- ═════════════════════════════════════════════════════════════════════════════
+
+-- ───────────── Money & currency ─────────────
+-- Prices are typed in by the merchant; the app never converts currencies (no exchange rates).
+-- Money columns ending in _cents hold whole units of the shop's currency. For Ks (MMK, no minor unit)
+-- 34000 means 34,000 Ks.
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'MMK' CHECK (currency ~ '^[A-Z]{3}$');
+
+-- ───────────── Widened lists (new roles, file kinds, history categories, switches) ─────────────
+ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_role_check;
+ALTER TABLE accounts ADD CONSTRAINT accounts_role_check
+  CHECK (role IN ('merchant', 'delivery', 'staff', 'fleet_owner'));      -- fleet_owner = delivery company owner
+
+ALTER TABLE files DROP CONSTRAINT IF EXISTS files_kind_check;
+ALTER TABLE files ADD CONSTRAINT files_kind_check CHECK (kind IN (
+  'profile_photo', 'shop_logo', 'product_photo', 'business_license', 'company_registration',
+  'id_card_front', 'id_card_back', 'delivery_proof', 'cod_proof', 'handback_photo', 'return_photo',
+  'buyer_business_license', 'fleet_license', 'fleet_registration', 'fleet_owner_id',
+  'chat_photo', 'service_photo', 'service_video', 'invoice_pdf'));
+
+ALTER TABLE activity_log DROP CONSTRAINT IF EXISTS activity_log_category_check;
+ALTER TABLE activity_log ADD CONSTRAINT activity_log_category_check CHECK (category IN (
+  'orders', 'products', 'money', 'deliveries', 'returns', 'team', 'settings', 'account',
+  'areas', 'wholesale', 'walk_in', 'service', 'chat', 'fleet', 'sync'));
+
+ALTER TABLE app_settings DROP CONSTRAINT IF EXISTS app_settings_key_check;
+ALTER TABLE app_settings ADD CONSTRAINT app_settings_key_check CHECK (key IN (
+  'merchant_signups', 'delivery_signups', 'customer_ordering', 'cash_on_delivery', 'ai_product_scan',
+  'maintenance_mode', 'wholesale', 'in_app_chat', 'walk_in_sales', 'offline_mode', 'fleet_signups'));
+INSERT INTO app_settings (key, enabled) VALUES
+  ('wholesale', TRUE), ('in_app_chat', TRUE), ('walk_in_sales', TRUE), ('offline_mode', TRUE), ('fleet_signups', TRUE)
+ON CONFLICT (key) DO NOTHING;
+
+-- Sub-account roles can now also be given wholesale, walk-in sales and after-sale service.
+CREATE OR REPLACE FUNCTION shop_access_is_valid(a JSONB) RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS $$
+  SELECT jsonb_typeof(a) = 'object' AND NOT EXISTS (
+    SELECT 1 FROM jsonb_each(a) e
+     WHERE e.key NOT IN ('reports', 'products', 'orders', 'deliveries', 'returns', 'handback', 'shop_settings',
+                         'wholesale', 'walk_in', 'service')
+        OR jsonb_typeof(e.value) <> 'string'
+        OR e.value #>> '{}' NOT IN ('none', 'view', 'edit'))
+$$;
+
+-- Wholesale orders need big quantities.
+ALTER TABLE order_items DROP CONSTRAINT IF EXISTS order_items_quantity_check;
+ALTER TABLE order_items ADD CONSTRAINT order_items_quantity_check CHECK (quantity BETWEEN 1 AND 100000);
+
+-- ───────────── Shop online / offline status ─────────────
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS is_open_changed_at TIMESTAMPTZ;      -- is_open = "Online · taking orders"
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS away_message TEXT CHECK (char_length(away_message) <= 200);
+
+-- ───────────── Selling areas (where a shop delivers) ─────────────
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS area_mode TEXT NOT NULL DEFAULT 'areas' CHECK (area_mode IN ('areas', 'distance'));
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS max_distance_km NUMERIC(5, 1) CHECK (max_distance_km > 0);
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS distance_base_fee_cents INTEGER CHECK (distance_base_fee_cents >= 0);
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS distance_fee_per_km_cents INTEGER CHECK (distance_fee_per_km_cents >= 0);
+
+CREATE TABLE IF NOT EXISTS merchant_areas (
+  id                 BIGSERIAL PRIMARY KEY,
+  merchant_id        BIGINT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+  name               TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 80),    -- township / area name
+  enabled            BOOLEAN NOT NULL DEFAULT TRUE,
+  delivery_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (delivery_fee_cents >= 0),
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (merchant_id, name),
+  UNIQUE (id, merchant_id)
+);
+
+-- ───────────── Products: availability, areas, low stock, wholesale, warranty ─────────────
+-- products.active = the "Available to customers" ON/OFF switch.
+CREATE UNIQUE INDEX IF NOT EXISTS products_id_merchant ON products (id, merchant_id);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS area_scope TEXT NOT NULL DEFAULT 'all' CHECK (area_scope IN ('all', 'some'));
+ALTER TABLE products ADD COLUMN IF NOT EXISTS low_stock_threshold INTEGER NOT NULL DEFAULT 3 CHECK (low_stock_threshold >= 0);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS sell_to TEXT NOT NULL DEFAULT 'retail' CHECK (sell_to IN ('retail', 'wholesale', 'both'));
+ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_price_cents INTEGER CHECK (wholesale_price_cents >= 0);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_moq INTEGER CHECK (wholesale_moq >= 1);   -- minimum order quantity
+ALTER TABLE products ADD COLUMN IF NOT EXISTS warranty_days INTEGER NOT NULL DEFAULT 0 CHECK (warranty_days BETWEEN 0 AND 3650); -- 0 = no warranty
+ALTER TABLE products ADD COLUMN IF NOT EXISTS warranty_covers TEXT[] NOT NULL DEFAULT '{}'
+  CHECK (warranty_covers <@ ARRAY['repair', 'replace', 'refund']::TEXT[]);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;    -- bumps on every change (offline conflicts)
+ALTER TABLE products DROP CONSTRAINT IF EXISTS products_wholesale_fields;
+ALTER TABLE products ADD CONSTRAINT products_wholesale_fields CHECK (
+  sell_to = 'retail' OR (wholesale_price_cents IS NOT NULL AND wholesale_moq IS NOT NULL));
+ALTER TABLE products DROP CONSTRAINT IF EXISTS products_warranty_fields;
+ALTER TABLE products ADD CONSTRAINT products_warranty_fields CHECK (warranty_days > 0 OR warranty_covers = '{}');
+
+-- Products limited to some of the shop's areas (only when area_scope = 'some'). Both sides must be the same shop.
+CREATE TABLE IF NOT EXISTS product_areas (
+  product_id  BIGINT NOT NULL,
+  area_id     BIGINT NOT NULL,
+  merchant_id BIGINT NOT NULL,
+  PRIMARY KEY (product_id, area_id),
+  FOREIGN KEY (product_id, merchant_id) REFERENCES products (id, merchant_id) ON DELETE CASCADE,
+  FOREIGN KEY (area_id, merchant_id) REFERENCES merchant_areas (id, merchant_id) ON DELETE CASCADE
+);
+
+-- Bulk tiers: e.g. 50+ pcs = 28,000 Ks, 100+ pcs = 26,000 Ks. Each tier must be more pieces AND cheaper.
+CREATE TABLE IF NOT EXISTS product_price_tiers (
+  id               BIGSERIAL PRIMARY KEY,
+  product_id       BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  min_qty          INTEGER NOT NULL CHECK (min_qty >= 2),
+  unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents >= 0),
+  UNIQUE (product_id, min_qty)
+);
+
+CREATE OR REPLACE FUNCTION check_price_tiers() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE p products%ROWTYPE; prev_q INTEGER; prev_p INTEGER; t RECORD; pid BIGINT;
+BEGIN
+  IF TG_TABLE_NAME = 'products' THEN pid := NEW.id; ELSE pid := NEW.product_id; END IF;
+  SELECT * INTO p FROM products WHERE id = pid;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT 1 FROM product_price_tiers WHERE product_id = p.id) AND p.sell_to = 'retail' THEN
+    RAISE EXCEPTION 'bulk tiers need wholesale selling (sell_to wholesale or both)';
+  END IF;
+  prev_q := p.wholesale_moq; prev_p := p.wholesale_price_cents;
+  FOR t IN SELECT min_qty, unit_price_cents FROM product_price_tiers WHERE product_id = p.id ORDER BY min_qty LOOP
+    IF t.min_qty <= prev_q OR t.unit_price_cents >= prev_p THEN
+      RAISE EXCEPTION 'tier %+ pcs must be more pieces and cheaper than the level above (%+ pcs at %)', t.min_qty, prev_q, prev_p;
+    END IF;
+    prev_q := t.min_qty; prev_p := t.unit_price_cents;
+  END LOOP;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS product_price_tiers_valid ON product_price_tiers;
+CREATE CONSTRAINT TRIGGER product_price_tiers_valid AFTER INSERT OR UPDATE ON product_price_tiers
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_price_tiers();
+DROP TRIGGER IF EXISTS products_tiers_still_valid ON products;
+CREATE CONSTRAINT TRIGGER products_tiers_still_valid AFTER UPDATE ON products
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_price_tiers();
+
+CREATE OR REPLACE FUNCTION bump_version() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF ROW(NEW.*) IS DISTINCT FROM ROW(OLD.*) THEN NEW.version := OLD.version + 1; NEW.updated_at := now(); END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS products_bump_version ON products;
+CREATE TRIGGER products_bump_version BEFORE UPDATE ON products FOR EACH ROW EXECUTE FUNCTION bump_version();
+
+-- ───────────── Share my shop: QR codes / links ─────────────
+CREATE TABLE IF NOT EXISTS shop_invites (
+  id          BIGSERIAL PRIMARY KEY,
+  merchant_id BIGINT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+  audience    TEXT NOT NULL CHECK (audience IN ('customer', 'delivery', 'wholesale_buyer')),
+  token_hash  TEXT NOT NULL UNIQUE,                      -- SHA-256 of the t.me/<bot>?start=… token
+  auto_approve BOOLEAN NOT NULL DEFAULT FALSE,           -- wholesale invite links approve the buyer at once
+  active      BOOLEAN NOT NULL DEFAULT TRUE,
+  uses        INTEGER NOT NULL DEFAULT 0 CHECK (uses >= 0),
+  expires_at  TIMESTAMPTZ,
+  created_by  BIGINT NOT NULL REFERENCES accounts(id),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  revoked_at  TIMESTAMPTZ                                -- "Make new link" revokes the old one
+);
+CREATE UNIQUE INDEX IF NOT EXISTS shop_invites_one_active ON shop_invites (merchant_id, audience) WHERE active;
+
+CREATE TABLE IF NOT EXISTS merchant_customers (          -- customers who opened the shop from its QR / link
+  merchant_id BIGINT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+  customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  invite_id   BIGINT REFERENCES shop_invites(id) ON DELETE SET NULL,
+  joined_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (merchant_id, customer_id)
+);
+
+-- ───────────── Delivery companies (fleet owners) ─────────────
+CREATE TABLE IF NOT EXISTS delivery_companies (
+  id                        BIGSERIAL PRIMARY KEY,
+  owner_account_id          BIGINT NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
+  name                      TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120),
+  phone                     TEXT NOT NULL CHECK (phone ~ '^\+?[0-9]{6,16}$'),
+  -- same checks as merchants: OTP (account) + licence photo + company registration + owner ID + depot GPS
+  license_file_id           BIGINT REFERENCES files(id) ON DELETE SET NULL,
+  registration_number       TEXT,
+  registration_file_id      BIGINT REFERENCES files(id) ON DELETE SET NULL,
+  owner_id_file_id          BIGINT REFERENCES files(id) ON DELETE SET NULL,
+  depot_address             TEXT,
+  depot_latitude            NUMERIC(9, 6) CHECK (depot_latitude BETWEEN -90 AND 90),
+  depot_longitude           NUMERIC(9, 6) CHECK (depot_longitude BETWEEN -180 AND 180),
+  join_code                 TEXT NOT NULL UNIQUE,         -- riders scan it to ask to join
+  verification_status       TEXT NOT NULL DEFAULT 'not_submitted'
+                            CHECK (verification_status IN ('not_submitted', 'pending', 'approved', 'rejected')),
+  verification_note         TEXT,
+  verification_submitted_at TIMESTAMPTZ,
+  verification_decided_at   TIMESTAMPTZ,
+  created_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (verification_status IN ('not_submitted', 'rejected')
+         OR (license_file_id IS NOT NULL AND registration_file_id IS NOT NULL AND owner_id_file_id IS NOT NULL
+             AND depot_latitude IS NOT NULL AND depot_longitude IS NOT NULL))
+);
+
+ALTER TABLE delivery_partners ADD COLUMN IF NOT EXISTS company_id BIGINT REFERENCES delivery_companies(id) ON DELETE SET NULL;
+ALTER TABLE delivery_partners ADD COLUMN IF NOT EXISTS company_status TEXT
+  CHECK (company_status IN ('requested', 'active', 'off', 'removed'));          -- OFF = turned off by the company owner
+ALTER TABLE delivery_partners ADD COLUMN IF NOT EXISTS is_online BOOLEAN NOT NULL DEFAULT FALSE;   -- "I'm online" switch
+ALTER TABLE delivery_partners ADD COLUMN IF NOT EXISTS online_changed_at TIMESTAMPTZ;
+ALTER TABLE delivery_partners DROP CONSTRAINT IF EXISTS delivery_partners_company_pair;
+ALTER TABLE delivery_partners ADD CONSTRAINT delivery_partners_company_pair CHECK ((company_id IS NULL) = (company_status IS NULL));
+CREATE INDEX IF NOT EXISTS delivery_partners_company ON delivery_partners (company_id, company_status);
+
+-- Delivery people working for a shop (joined with the shop's delivery QR, approved by the merchant).
+CREATE TABLE IF NOT EXISTS merchant_delivery_partners (
+  merchant_id         BIGINT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+  delivery_partner_id BIGINT NOT NULL REFERENCES delivery_partners(id) ON DELETE CASCADE,
+  status              TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'approved', 'rejected', 'removed')),
+  invite_id           BIGINT REFERENCES shop_invites(id) ON DELETE SET NULL,
+  decided_by          BIGINT REFERENCES accounts(id),
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_at          TIMESTAMPTZ,
+  PRIMARY KEY (merchant_id, delivery_partner_id)
+);
+
+-- ───────────── Walk-in (offline) sales ─────────────
+CREATE TABLE IF NOT EXISTS offline_sales (
+  id             BIGSERIAL PRIMARY KEY,
+  merchant_id    BIGINT NOT NULL REFERENCES merchants(id),
+  sale_no        INTEGER NOT NULL CHECK (sale_no >= 1),            -- shown as W-018
+  channel        TEXT NOT NULL CHECK (channel IN ('in_shop', 'phone', 'market', 'social')),
+  customer_label TEXT CHECK (char_length(customer_label) <= 120),  -- optional name or phone
+  payment_method TEXT NOT NULL CHECK (payment_method IN ('cash', 'kpay', 'wavepay', 'other')),
+  subtotal_cents INTEGER NOT NULL CHECK (subtotal_cents >= 0),
+  discount_cents INTEGER NOT NULL DEFAULT 0 CHECK (discount_cents >= 0),
+  total_cents    INTEGER NOT NULL CHECK (total_cents >= 0),
+  recorded_by    BIGINT NOT NULL REFERENCES accounts(id),          -- owner or sub-account
+  client_op_id   UUID,                                             -- set when recorded offline; stops double saving
+  sold_at        TIMESTAMPTZ NOT NULL DEFAULT now(),               -- when it happened (may be before sync)
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (merchant_id, sale_no),
+  UNIQUE (merchant_id, client_op_id),
+  CHECK (discount_cents <= subtotal_cents AND total_cents = subtotal_cents - discount_cents)
+);
+CREATE INDEX IF NOT EXISTS offline_sales_merchant_time ON offline_sales (merchant_id, sold_at DESC);
+
+CREATE TABLE IF NOT EXISTS offline_sale_items (
+  id               BIGSERIAL PRIMARY KEY,
+  sale_id          BIGINT NOT NULL REFERENCES offline_sales(id) ON DELETE CASCADE,
+  product_id       BIGINT NOT NULL REFERENCES products(id),
+  product_name     TEXT NOT NULL,
+  unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents >= 0),
+  quantity         INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 100000)
+);
+CREATE INDEX IF NOT EXISTS offline_sale_items_sale ON offline_sale_items (sale_id);
+
+-- ───────────── Wholesale (B2B) ─────────────
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS account_type TEXT NOT NULL DEFAULT 'personal' CHECK (account_type IN ('personal', 'business'));
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS business_name TEXT CHECK (char_length(business_name) BETWEEN 1 AND 120);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS business_township TEXT CHECK (char_length(business_township) BETWEEN 1 AND 80);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS business_license_file_id BIGINT REFERENCES files(id) ON DELETE SET NULL; -- optional
+ALTER TABLE customers DROP CONSTRAINT IF EXISTS customers_business_fields;
+ALTER TABLE customers ADD CONSTRAINT customers_business_fields CHECK (
+  account_type = 'personal' OR (business_name IS NOT NULL AND business_township IS NOT NULL AND phone IS NOT NULL));
+
+-- Each shop approves each business buyer on its own. Only approved buyers see wholesale prices.
+CREATE TABLE IF NOT EXISTS wholesale_access (
+  id          BIGSERIAL PRIMARY KEY,
+  merchant_id BIGINT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+  customer_id BIGINT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  status      TEXT NOT NULL CHECK (status IN ('requested', 'invited', 'approved', 'rejected', 'revoked')),
+  source      TEXT NOT NULL CHECK (source IN ('buyer_request', 'merchant_invite', 'invite_link')),
+  buyer_note  TEXT CHECK (char_length(buyer_note) <= 500),
+  decided_by  BIGINT REFERENCES accounts(id),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_at  TIMESTAMPTZ,
+  UNIQUE (merchant_id, customer_id)
+);
+CREATE INDEX IF NOT EXISTS wholesale_access_shop ON wholesale_access (merchant_id, status);
+
+CREATE OR REPLACE FUNCTION wholesale_access_business_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM customers WHERE id = NEW.customer_id AND account_type = 'business') THEN
+    RAISE EXCEPTION 'only business buyers can get wholesale access';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS wholesale_access_business ON wholesale_access;
+CREATE TRIGGER wholesale_access_business BEFORE INSERT OR UPDATE ON wholesale_access
+  FOR EACH ROW EXECUTE FUNCTION wholesale_access_business_only();
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS is_wholesale BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS reordered_from_order_id BIGINT REFERENCES orders(id) ON DELETE SET NULL;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS client_op_id UUID;          -- order drafted offline; stops double orders
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;
+CREATE UNIQUE INDEX IF NOT EXISTS orders_customer_client_op ON orders (customer_id, client_op_id) WHERE client_op_id IS NOT NULL;
+DROP TRIGGER IF EXISTS orders_bump_version ON orders;
+CREATE TRIGGER orders_bump_version BEFORE UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION bump_version();
+
+-- Wholesale orders only from buyers this shop approved.
+CREATE OR REPLACE FUNCTION wholesale_order_needs_access() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.is_wholesale AND NOT EXISTS (
+      SELECT 1 FROM wholesale_access
+       WHERE merchant_id = NEW.merchant_id AND customer_id = NEW.customer_id AND status = 'approved') THEN
+    RAISE EXCEPTION 'this buyer is not approved for wholesale by this shop';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS orders_wholesale_access ON orders;
+CREATE TRIGGER orders_wholesale_access BEFORE INSERT ON orders FOR EACH ROW EXECUTE FUNCTION wholesale_order_needs_access();
+
+-- Snapshot on each order line: which price was used and the warranty at the time of sale.
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS price_kind TEXT NOT NULL DEFAULT 'retail' CHECK (price_kind IN ('retail', 'wholesale', 'tier'));
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS tier_min_qty INTEGER CHECK (tier_min_qty >= 2);
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS retail_unit_price_cents INTEGER CHECK (retail_unit_price_cents >= 0);
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS warranty_days INTEGER NOT NULL DEFAULT 0 CHECK (warranty_days BETWEEN 0 AND 3650);
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS warranty_covers TEXT[] NOT NULL DEFAULT '{}'
+  CHECK (warranty_covers <@ ARRAY['repair', 'replace', 'refund']::TEXT[]);
+ALTER TABLE order_items DROP CONSTRAINT IF EXISTS order_items_tier_fields;
+ALTER TABLE order_items ADD CONSTRAINT order_items_tier_fields CHECK ((price_kind = 'tier') = (tier_min_qty IS NOT NULL));
+
+-- Invoice PDF for business buyers (business name + order number). Numbers count up per shop.
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS invoice_prefix TEXT NOT NULL DEFAULT 'INV' CHECK (invoice_prefix ~ '^[A-Z0-9-]{1,16}$');
+CREATE TABLE IF NOT EXISTS invoices (
+  id                   BIGSERIAL PRIMARY KEY,
+  merchant_id          BIGINT NOT NULL REFERENCES merchants(id),
+  order_id             BIGINT NOT NULL UNIQUE REFERENCES orders(id),
+  invoice_no           TEXT NOT NULL,                        -- e.g. INV-GT-2026-0042
+  seller_name          TEXT NOT NULL,                        -- snapshots: an invoice never changes after issue
+  seller_address       TEXT,
+  seller_registration  TEXT,
+  buyer_business_name  TEXT NOT NULL,
+  buyer_township       TEXT,
+  buyer_phone          TEXT,
+  subtotal_cents       INTEGER NOT NULL CHECK (subtotal_cents >= 0),
+  delivery_fee_cents   INTEGER NOT NULL CHECK (delivery_fee_cents >= 0),
+  total_cents          INTEGER NOT NULL CHECK (total_cents >= 0),
+  currency             TEXT NOT NULL DEFAULT 'MMK',
+  payment_label        TEXT NOT NULL,                        -- 'Cash on delivery', 'Paid · transfer'
+  pdf_file_id          BIGINT REFERENCES files(id) ON DELETE SET NULL,
+  issued_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (merchant_id, invoice_no)
+);
+
+-- ───────────── In-app chat (merchant ↔ customer, customer ↔ delivery, delivery ↔ merchant) ─────────────
+CREATE TABLE IF NOT EXISTS chat_threads (
+  id                  BIGSERIAL PRIMARY KEY,
+  kind                TEXT NOT NULL CHECK (kind IN ('merchant_customer', 'customer_delivery', 'delivery_merchant')),
+  merchant_id         BIGINT NOT NULL REFERENCES merchants(id),
+  customer_id         BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+  delivery_partner_id BIGINT REFERENCES delivery_partners(id) ON DELETE SET NULL,
+  order_id            BIGINT REFERENCES orders(id),
+  delivery_id         BIGINT REFERENCES deliveries(id),
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_message_at     TIMESTAMPTZ,
+  UNIQUE NULLS NOT DISTINCT (kind, merchant_id, customer_id, delivery_partner_id, order_id, delivery_id),
+  CHECK (CASE kind
+    WHEN 'merchant_customer' THEN delivery_partner_id IS NULL
+    WHEN 'customer_delivery' THEN delivery_id IS NOT NULL
+    ELSE customer_id IS NULL AND delivery_id IS NOT NULL END)
+);
+CREATE INDEX IF NOT EXISTS chat_threads_customer ON chat_threads (customer_id, last_message_at DESC);
+CREATE INDEX IF NOT EXISTS chat_threads_partner  ON chat_threads (delivery_partner_id, last_message_at DESC);
+CREATE INDEX IF NOT EXISTS chat_threads_merchant ON chat_threads (merchant_id, last_message_at DESC);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id                 BIGSERIAL PRIMARY KEY,
+  thread_id          BIGINT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+  sender_type        TEXT NOT NULL CHECK (sender_type IN ('merchant', 'customer', 'delivery', 'system')),
+  sender_account_id  BIGINT REFERENCES accounts(id) ON DELETE SET NULL,   -- owner, sub-account or rider
+  sender_customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+  kind               TEXT NOT NULL DEFAULT 'text' CHECK (kind IN ('text', 'photo', 'location', 'system')),
+  body               TEXT CHECK (char_length(body) <= 2000),
+  file_id            BIGINT REFERENCES files(id) ON DELETE SET NULL,
+  latitude           NUMERIC(9, 6),
+  longitude          NUMERIC(9, 6),
+  client_op_id       UUID,                                                -- written offline; sent once
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (thread_id, client_op_id),
+  CHECK (kind <> 'text' OR body IS NOT NULL),
+  CHECK (kind <> 'location' OR (latitude IS NOT NULL AND longitude IS NOT NULL)),
+  CHECK ((sender_type = 'system') = (kind = 'system'))
+);
+CREATE INDEX IF NOT EXISTS chat_messages_thread ON chat_messages (thread_id, created_at);
+
+-- Only the people in the thread can write in it.
+CREATE OR REPLACE FUNCTION chat_sender_in_thread() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE t chat_threads%ROWTYPE;
+BEGIN
+  SELECT * INTO t FROM chat_threads WHERE id = NEW.thread_id;
+  IF NEW.sender_type = 'system' THEN RETURN NEW; END IF;
+  IF NEW.sender_type = 'customer' THEN
+    IF t.kind = 'delivery_merchant' OR NEW.sender_customer_id IS DISTINCT FROM t.customer_id OR NEW.sender_account_id IS NOT NULL THEN
+      RAISE EXCEPTION 'this customer is not in the chat';
+    END IF;
+  ELSIF NEW.sender_type = 'delivery' THEN
+    IF t.kind = 'merchant_customer' OR NEW.sender_customer_id IS NOT NULL OR NOT EXISTS (
+        SELECT 1 FROM delivery_partners WHERE id = t.delivery_partner_id AND account_id = NEW.sender_account_id) THEN
+      RAISE EXCEPTION 'this delivery person is not in the chat';
+    END IF;
+  ELSE -- merchant: the shop owner or an active sub-account of the shop
+    IF t.kind = 'customer_delivery' OR NEW.sender_customer_id IS NOT NULL OR NOT (
+         EXISTS (SELECT 1 FROM merchants WHERE id = t.merchant_id AND account_id = NEW.sender_account_id)
+      OR EXISTS (SELECT 1 FROM merchant_staff WHERE merchant_id = t.merchant_id AND account_id = NEW.sender_account_id AND status = 'active')) THEN
+      RAISE EXCEPTION 'this account is not part of the shop in this chat';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS chat_messages_sender ON chat_messages;
+CREATE TRIGGER chat_messages_sender BEFORE INSERT ON chat_messages FOR EACH ROW EXECUTE FUNCTION chat_sender_in_thread();
+
+-- Messages are evidence for reports: they can't be edited. (Only a sender link may be cleared when a profile is deleted.)
+CREATE OR REPLACE FUNCTION chat_messages_no_edit() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.body IS DISTINCT FROM OLD.body OR NEW.kind IS DISTINCT FROM OLD.kind OR NEW.thread_id IS DISTINCT FROM OLD.thread_id
+     OR NEW.created_at IS DISTINCT FROM OLD.created_at OR NEW.sender_type IS DISTINCT FROM OLD.sender_type
+     OR (NEW.sender_account_id IS DISTINCT FROM OLD.sender_account_id AND NEW.sender_account_id IS NOT NULL)
+     OR (NEW.sender_customer_id IS DISTINCT FROM OLD.sender_customer_id AND NEW.sender_customer_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'chat messages cannot be edited';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS chat_messages_immutable ON chat_messages;
+CREATE TRIGGER chat_messages_immutable BEFORE UPDATE ON chat_messages FOR EACH ROW EXECUTE FUNCTION chat_messages_no_edit();
+
+CREATE OR REPLACE FUNCTION touch_chat_thread() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE chat_threads SET last_message_at = NEW.created_at WHERE id = NEW.thread_id;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS chat_messages_touch ON chat_messages;
+CREATE TRIGGER chat_messages_touch AFTER INSERT ON chat_messages FOR EACH ROW EXECUTE FUNCTION touch_chat_thread();
+
+-- Reported chats. The Master Dashboard may open a chat only when it has a report.
+CREATE TABLE IF NOT EXISTS chat_reports (
+  id                   BIGSERIAL PRIMARY KEY,
+  thread_id            BIGINT NOT NULL REFERENCES chat_threads(id),
+  reporter_type        TEXT NOT NULL CHECK (reporter_type IN ('merchant', 'customer', 'delivery')),
+  reporter_account_id  BIGINT REFERENCES accounts(id) ON DELETE SET NULL,
+  reporter_customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+  reason               TEXT NOT NULL CHECK (reason IN ('abusive', 'pay_outside_app', 'dispute', 'spam', 'other')),
+  message_ids          BIGINT[] NOT NULL DEFAULT '{}',          -- the messages that were flagged
+  comment              TEXT CHECK (char_length(comment) <= 1000),
+  status               TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+  action               TEXT CHECK (action IN ('none', 'warn', 'account_off', 'ask_refund')),
+  admin_note           TEXT CHECK (char_length(admin_note) <= 1000),
+  resolved_at          TIMESTAMPTZ,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK ((status = 'resolved') = (action IS NOT NULL AND resolved_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS chat_reports_open ON chat_reports (status, created_at DESC);
+CREATE OR REPLACE VIEW admin_reportable_threads AS              -- the only threads the admin API may read
+  SELECT DISTINCT thread_id FROM chat_reports;
+
+-- ───────────── After-sale service (warranty claims, repairs) ─────────────
+CREATE TABLE IF NOT EXISTS service_requests (
+  id                 BIGSERIAL PRIMARY KEY,                    -- shown as S-031
+  merchant_id        BIGINT NOT NULL REFERENCES merchants(id),
+  customer_id        BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+  order_id           BIGINT NOT NULL REFERENCES orders(id),
+  order_item_id      BIGINT NOT NULL REFERENCES order_items(id),
+  problem            TEXT NOT NULL CHECK (problem IN ('not_working', 'damaged', 'missing_part', 'wrong_item', 'other')),
+  description        TEXT CHECK (char_length(description) <= 2000),
+  wants              TEXT NOT NULL CHECK (wants IN ('repair', 'replace', 'refund', 'paid_repair', 'advice', 'other')),
+  in_warranty        BOOLEAN NOT NULL DEFAULT FALSE,           -- worked out by the database, see trigger below
+  warranty_until     DATE,
+  status             TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'in_progress', 'waiting_customer', 'done', 'rejected')),
+  decision           TEXT CHECK (decision IN ('repair', 'replace', 'refund', 'paid_repair', 'advice', 'reject')),
+  merchant_message   TEXT CHECK (char_length(merchant_message) <= 2000),
+  pickup_delivery_id BIGINT REFERENCES deliveries(id),          -- delivery person collects the item
+  decided_by         BIGINT REFERENCES accounts(id),
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_at         TIMESTAMPTZ,
+  closed_at          TIMESTAMPTZ,
+  -- free repair / replace / refund only while the warranty is valid
+  CHECK (in_warranty OR decision IS NULL OR decision IN ('paid_repair', 'advice', 'reject')),
+  CHECK ((decision IS NULL) = (decided_at IS NULL)),
+  CHECK (status <> 'rejected' OR decision = 'reject')
+);
+CREATE INDEX IF NOT EXISTS service_requests_shop ON service_requests (merchant_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS service_requests_customer ON service_requests (customer_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS service_request_files (
+  request_id BIGINT NOT NULL REFERENCES service_requests(id) ON DELETE CASCADE,
+  file_id    BIGINT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  PRIMARY KEY (request_id, file_id)
+);
+
+-- Warranty is checked by the database from the order line (bought date + warranty days at the time of sale),
+-- never taken from the request. The item must belong to the order, and the order to the shop.
+CREATE OR REPLACE FUNCTION service_request_warranty() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE oi order_items%ROWTYPE; o orders%ROWTYPE;
+BEGIN
+  SELECT * INTO oi FROM order_items WHERE id = NEW.order_item_id;
+  SELECT * INTO o FROM orders WHERE id = NEW.order_id;
+  IF oi.order_id IS DISTINCT FROM NEW.order_id OR o.merchant_id IS DISTINCT FROM NEW.merchant_id THEN
+    RAISE EXCEPTION 'the item is not part of this order from this shop';
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    NEW.warranty_until := CASE WHEN oi.warranty_days > 0 THEN (o.created_at::date + oi.warranty_days) END;
+    NEW.in_warranty := oi.warranty_days > 0 AND NEW.created_at::date <= o.created_at::date + oi.warranty_days;
+  ELSE
+    NEW.warranty_until := OLD.warranty_until;   -- can't be changed afterwards
+    NEW.in_warranty := OLD.in_warranty;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS service_requests_warranty ON service_requests;
+CREATE TRIGGER service_requests_warranty BEFORE INSERT OR UPDATE ON service_requests
+  FOR EACH ROW EXECUTE FUNCTION service_request_warranty();
+
+-- ───────────── Offline mode: changes made without internet, sent later ─────────────
+-- Every change made offline gets a UUID on the phone. The server applies it once; a second copy is a duplicate.
+-- If the same thing was changed by someone else meanwhile (product.version moved on), it's a conflict the user resolves.
+CREATE TABLE IF NOT EXISTS sync_operations (
+  id                BIGSERIAL PRIMARY KEY,
+  actor_account_id  BIGINT REFERENCES accounts(id) ON DELETE CASCADE,
+  actor_customer_id BIGINT REFERENCES customers(id) ON DELETE CASCADE,
+  device_id         TEXT NOT NULL CHECK (char_length(device_id) BETWEEN 1 AND 100),
+  client_op_id      UUID NOT NULL,
+  op_type           TEXT NOT NULL CHECK (op_type IN (
+                      'offline_sale.create', 'order.confirm', 'order.create', 'product.update_stock', 'product.update_price',
+                      'product.create', 'delivery.delivered', 'delivery.failed', 'delivery.cod_collected', 'chat.message')),
+  entity_id         BIGINT,
+  base_version      INTEGER,                         -- version the phone saw before the change
+  payload           JSONB NOT NULL,
+  client_created_at TIMESTAMPTZ NOT NULL,            -- when it was done on the phone
+  received_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  status            TEXT NOT NULL CHECK (status IN ('applied', 'conflict', 'rejected', 'resolved')),
+  result            JSONB NOT NULL DEFAULT '{}'::jsonb,
+  conflict          JSONB,                           -- {"field":"stock","mine":12,"theirs":8,"by":"Su Su"}
+  resolution        TEXT CHECK (resolution IN ('mine', 'theirs')),
+  resolved_at       TIMESTAMPTZ,
+  CHECK ((actor_account_id IS NULL) <> (actor_customer_id IS NULL)),
+  CHECK ((status = 'conflict') = (conflict IS NOT NULL AND resolution IS NULL)
+         OR status = 'resolved'),
+  CHECK ((status = 'resolved') = (resolution IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sync_operations_once
+  ON sync_operations (COALESCE(actor_account_id, 0), COALESCE(actor_customer_id, 0), client_op_id);
+CREATE INDEX IF NOT EXISTS sync_operations_open_conflicts ON sync_operations (actor_account_id) WHERE status = 'conflict';
+
+-- ───────────── Report views ─────────────
+-- Low stock with red indicator on the merchant home.
+CREATE OR REPLACE VIEW low_stock_products AS
+  SELECT p.merchant_id, p.id AS product_id, p.name, p.stock, p.low_stock_threshold, (p.stock = 0) AS out_of_stock
+    FROM products p
+   WHERE p.active AND p.stock <= p.low_stock_threshold;
+
+-- Units sold per product per day, from app orders AND walk-in sales (for "Most popular").
+CREATE OR REPLACE VIEW product_sales_daily AS
+  SELECT o.merchant_id, oi.product_id, oi.product_name,
+         (o.created_at AT TIME ZONE m.timezone)::date AS day, 'app'::text AS source,
+         SUM(oi.quantity)::int AS units, SUM(oi.quantity * oi.unit_price_cents)::bigint AS revenue_cents
+    FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN merchants m ON m.id = o.merchant_id
+   WHERE o.status NOT IN ('cancelled', 'returned')
+   GROUP BY 1, 2, 3, 4
+  UNION ALL
+  SELECT s.merchant_id, si.product_id, si.product_name,
+         (s.sold_at AT TIME ZONE m.timezone)::date, 'walk_in',
+         SUM(si.quantity)::int, SUM(si.quantity * si.unit_price_cents)::bigint
+    FROM offline_sale_items si JOIN offline_sales s ON s.id = si.sale_id JOIN merchants m ON m.id = s.merchant_id
+   GROUP BY 1, 2, 3, 4;
+
+-- Day report: app orders vs walk-in sales.
+CREATE OR REPLACE VIEW merchant_sales_daily AS
+  SELECT merchant_id, day,
+         SUM(total) FILTER (WHERE source = 'app')::bigint     AS app_cents,
+         COUNT(*)   FILTER (WHERE source = 'app')::int        AS app_orders,
+         SUM(total) FILTER (WHERE source = 'walk_in')::bigint AS walk_in_cents,
+         COUNT(*)   FILTER (WHERE source = 'walk_in')::int    AS walk_in_sales
+    FROM (
+      SELECT o.merchant_id, (o.created_at AT TIME ZONE m.timezone)::date AS day, 'app' AS source, o.subtotal_cents AS total
+        FROM orders o JOIN merchants m ON m.id = o.merchant_id WHERE o.status NOT IN ('cancelled', 'returned')
+      UNION ALL
+      SELECT s.merchant_id, (s.sold_at AT TIME ZONE m.timezone)::date, 'walk_in', s.total_cents
+        FROM offline_sales s JOIN merchants m ON m.id = s.merchant_id
+    ) x
+   GROUP BY merchant_id, day;
