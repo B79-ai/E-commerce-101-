@@ -1530,3 +1530,22 @@ BEGIN
 END $$;
 DROP TRIGGER IF EXISTS authority_reports_txn ON authority_reports;
 CREATE TRIGGER authority_reports_txn BEFORE INSERT ON authority_reports FOR EACH ROW EXECUTE FUNCTION authority_reports_txn_matches();
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- v6 · Master Dashboard sales: volume, transactions and amount — whole app and each merchant.
+-- One row per finished sale, from app orders and walk-in sales together.
+-- Cancelled and returned orders are left out; refunds are reported separately.
+-- ═════════════════════════════════════════════════════════════════════════════
+CREATE OR REPLACE VIEW sales_transactions AS
+  SELECT o.merchant_id, 'app'::text AS channel, o.order_type, o.is_wholesale, o.id AS ref_id, o.txn_no, o.created_at AS sold_at,
+         o.subtotal_cents AS amount_cents, o.delivery_fee_cents AS fee_cents, o.payment_method,
+         COALESCE((SELECT SUM(quantity) FROM order_items i WHERE i.order_id = o.id), 0)::int AS units
+    FROM orders o
+   WHERE o.status NOT IN ('cancelled', 'returned')
+  UNION ALL
+  SELECT s.merchant_id, 'walk_in', 'walk_in', FALSE, s.id, 'W-' || lpad(s.sale_no::text, 3, '0'), s.sold_at,
+         s.total_cents, 0, s.payment_method,
+         COALESCE((SELECT SUM(quantity) FROM offline_sale_items i WHERE i.sale_id = s.id), 0)::int
+    FROM offline_sales s;
+CREATE INDEX IF NOT EXISTS orders_created ON orders (created_at);
+CREATE INDEX IF NOT EXISTS offline_sales_time ON offline_sales (sold_at);
