@@ -1235,3 +1235,123 @@ END $$;
 DROP TRIGGER IF EXISTS service_request_files_to_chat ON service_request_files;
 CREATE TRIGGER service_request_files_to_chat AFTER INSERT ON service_request_files
   FOR EACH ROW EXECUTE FUNCTION service_file_to_chat();
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- v4 · Café & restaurant: tables with QR codes, dine-in orders in rounds,
+-- table sessions (one open bill per table), call waiter / ask for the bill.
+-- ═════════════════════════════════════════════════════════════════════════════
+
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS dine_in_enabled BOOLEAN NOT NULL DEFAULT FALSE;  -- turned on for Café & restaurant
+
+CREATE TABLE IF NOT EXISTS dining_tables (
+  id            BIGSERIAL PRIMARY KEY,
+  merchant_id   BIGINT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+  label         TEXT NOT NULL CHECK (char_length(label) BETWEEN 1 AND 20),   -- 'T5', 'Garden 2'
+  area          TEXT CHECK (char_length(area) <= 40),                         -- Indoor / Window / Outdoor
+  seats         INTEGER NOT NULL DEFAULT 4 CHECK (seats BETWEEN 1 AND 50),
+  qr_token_hash TEXT NOT NULL UNIQUE,            -- SHA-256 of the t.me/<bot>?start=tbl_… code printed on the card
+  qr_rotated_at TIMESTAMPTZ NOT NULL DEFAULT now(),   -- "Make new code" replaces the hash; the old card stops working
+  active        BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (merchant_id, label),
+  UNIQUE (id, merchant_id)
+);
+
+CREATE OR REPLACE FUNCTION dining_tables_need_dine_in() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM merchants WHERE id = NEW.merchant_id AND dine_in_enabled) THEN
+    RAISE EXCEPTION 'turn on dine-in for this shop before adding tables';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS dining_tables_dine_in ON dining_tables;
+CREATE TRIGGER dining_tables_dine_in BEFORE INSERT ON dining_tables FOR EACH ROW EXECUTE FUNCTION dining_tables_need_dine_in();
+
+-- A table is "taken" from the first order until the bill is paid. Only one open session per table.
+CREATE TABLE IF NOT EXISTS dining_sessions (
+  id          BIGSERIAL PRIMARY KEY,
+  merchant_id BIGINT NOT NULL,
+  table_id    BIGINT NOT NULL,
+  opened_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  bill_requested_at TIMESTAMPTZ,
+  closed_at   TIMESTAMPTZ,                          -- "Paid · free table"
+  paid_cents  INTEGER CHECK (paid_cents >= 0),
+  closed_by   BIGINT REFERENCES accounts(id),
+  FOREIGN KEY (table_id, merchant_id) REFERENCES dining_tables (id, merchant_id),
+  UNIQUE (id, table_id),
+  CHECK ((closed_at IS NULL) = (paid_cents IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS dining_sessions_one_open ON dining_sessions (table_id) WHERE closed_at IS NULL;
+
+-- Orders can now be delivery, dine-in (at a table) or takeaway.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_type TEXT NOT NULL DEFAULT 'delivery' CHECK (order_type IN ('delivery', 'dine_in', 'takeaway'));
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS table_id BIGINT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS dining_session_id BIGINT;
+ALTER TABLE orders ALTER COLUMN contact_name DROP NOT NULL;
+ALTER TABLE orders ALTER COLUMN contact_phone DROP NOT NULL;
+ALTER TABLE orders ALTER COLUMN address_text DROP NOT NULL;
+ALTER TABLE orders ALTER COLUMN delivery_window DROP NOT NULL;
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_table_same_shop;
+ALTER TABLE orders ADD CONSTRAINT orders_table_same_shop FOREIGN KEY (table_id, merchant_id) REFERENCES dining_tables (id, merchant_id);
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_session_same_table;
+ALTER TABLE orders ADD CONSTRAINT orders_session_same_table FOREIGN KEY (dining_session_id, table_id) REFERENCES dining_sessions (id, table_id);
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_type_fields;
+ALTER TABLE orders ADD CONSTRAINT orders_type_fields CHECK (CASE order_type
+  WHEN 'delivery' THEN contact_name IS NOT NULL AND contact_phone IS NOT NULL AND address_text IS NOT NULL
+                       AND delivery_window IS NOT NULL AND table_id IS NULL
+  WHEN 'dine_in'  THEN table_id IS NOT NULL AND dining_session_id IS NOT NULL AND NOT is_wholesale
+  ELSE table_id IS NULL AND contact_name IS NOT NULL END);
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_status_check;
+ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN
+  ('placed', 'confirmed', 'preparing', 'ready', 'served', 'out_for_delivery', 'delivered', 'cancelled', 'returned'));
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_method_check;
+ALTER TABLE orders ADD CONSTRAINT orders_payment_method_check CHECK (payment_method IN ('cod', 'prepaid', 'pay_at_counter'));
+CREATE INDEX IF NOT EXISTS orders_dining_session ON orders (dining_session_id);
+
+-- New rounds can't be added to a bill that is already paid.
+CREATE OR REPLACE FUNCTION orders_open_session_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.dining_session_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM dining_sessions WHERE id = NEW.dining_session_id AND closed_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'this table’s bill is already paid; start a new session';
+  END IF;
+  IF NEW.order_type = 'dine_in' AND EXISTS (SELECT 1 FROM dining_tables WHERE id = NEW.table_id AND NOT active) THEN
+    RAISE EXCEPTION 'this table is turned off';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS orders_dining_open ON orders;
+CREATE TRIGGER orders_dining_open BEFORE INSERT ON orders FOR EACH ROW EXECUTE FUNCTION orders_open_session_only();
+
+-- "Call waiter" and "Ask for the bill" from the table.
+CREATE TABLE IF NOT EXISTS table_calls (
+  id          BIGSERIAL PRIMARY KEY,
+  merchant_id BIGINT NOT NULL,
+  table_id    BIGINT NOT NULL,
+  session_id  BIGINT REFERENCES dining_sessions(id),
+  kind        TEXT NOT NULL CHECK (kind IN ('waiter', 'bill')),
+  status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  done_at     TIMESTAMPTZ,
+  done_by     BIGINT REFERENCES accounts(id),
+  FOREIGN KEY (table_id, merchant_id) REFERENCES dining_tables (id, merchant_id),
+  CHECK ((status = 'done') = (done_at IS NOT NULL)),
+  CHECK (kind <> 'bill' OR session_id IS NOT NULL)            -- a bill needs something ordered
+);
+CREATE UNIQUE INDEX IF NOT EXISTS table_calls_one_open ON table_calls (table_id, kind) WHERE status = 'open';
+
+-- Live tables screen: status of every table with its open bill.
+CREATE OR REPLACE VIEW dining_table_status AS
+  SELECT t.merchant_id, t.id AS table_id, t.label, t.area, t.seats, s.id AS session_id, s.opened_at,
+         COALESCE(SUM(o.subtotal_cents) FILTER (WHERE o.status <> 'cancelled'), 0)::bigint AS bill_cents,
+         CASE WHEN s.id IS NULL THEN 'free'
+              WHEN s.bill_requested_at IS NOT NULL OR EXISTS (SELECT 1 FROM table_calls c WHERE c.table_id = t.id AND c.kind = 'bill' AND c.status = 'open') THEN 'bill'
+              WHEN bool_or(o.status = 'placed') THEN 'new'
+              WHEN bool_or(o.status IN ('confirmed', 'preparing', 'ready')) THEN 'preparing'
+              ELSE 'served' END AS state,
+         EXISTS (SELECT 1 FROM table_calls c WHERE c.table_id = t.id AND c.kind = 'waiter' AND c.status = 'open') AS waiter_called
+    FROM dining_tables t
+    LEFT JOIN dining_sessions s ON s.table_id = t.id AND s.closed_at IS NULL
+    LEFT JOIN orders o ON o.dining_session_id = s.id
+   WHERE t.active
+   GROUP BY t.merchant_id, t.id, t.label, t.area, t.seats, s.id, s.opened_at, s.bill_requested_at;
