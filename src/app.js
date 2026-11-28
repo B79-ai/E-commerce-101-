@@ -10,6 +10,7 @@ import { adminRouter } from './routes/admin.js';
 import { merchantTablesRouter, customerTablesRouter } from './routes/tables.js';
 import { adminReportsRouter, publicReportsRouter } from './routes/reports.js';
 import { adminSalesRouter } from './routes/adminSales.js';
+import { merchantInventoryRouter } from './routes/inventory.js';
 
 /**
  * @param {object} deps
@@ -59,6 +60,7 @@ export function createApp({ pool, config, sendOtp }) {
 
   app.use('/api/accounts', accountsRouter(ctx));
   app.use('/api/merchant/tables', merchantTablesRouter(ctx));   // café & restaurant tables + QR codes
+  app.use('/api/merchant/inventory', merchantInventoryRouter(ctx)); // stock control, turnover, ranking
   app.use('/api/merchant', merchantRouter(ctx));
   app.use('/api/delivery', deliveryRouter(ctx));
   app.use('/api/admin/reports', adminReportsRouter(ctx));        // transaction reports for authorities

@@ -40,3 +40,11 @@ export function addDeliveryEvent(db, deliveryId, { actor, accountId = null, type
     [deliveryId, actor, accountId, type, details],
   );
 }
+
+/** Say why stock is about to change (recorded in stock_movements by the database). Use inside a transaction. */
+export function stockReason(db, reason, { accountId = null, note = null } = {}) {
+  return db.query(
+    `SELECT set_config('app.stock_reason', $1, true), set_config('app.account_id', $2, true), set_config('app.stock_note', $3, true)`,
+    [reason, accountId == null ? '' : String(accountId), note ?? ''],
+  );
+}

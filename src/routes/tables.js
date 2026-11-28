@@ -4,7 +4,7 @@
 // Guest     /api/tables/:code …      open the menu from the table QR, order rounds, call waiter, ask for the bill
 import { Router } from 'express';
 import QRCode from 'qrcode';
-import { withTx, notify } from '../db.js';
+import { withTx, notify, stockReason } from '../db.js';
 import { ah, bad, conflict, notFound } from '../errors.js';
 import { accountAuth, customerAuth } from '../auth.js';
 import { randomToken, sha256 } from '../security.js';
@@ -183,6 +183,7 @@ body { margin: 0; font-family: Arial, sans-serif; }
       if (!o0) throw notFound('Order not found');
       if (!(NEXT[o0.status] || []).includes(status)) throw conflict(`Can't change a ${o0.status} order to ${status}`);
       if (status === 'cancelled') {
+        await stockReason(c, 'cancelled', { accountId: req.account.id });
         await c.query(
           `UPDATE products p SET stock = p.stock + x.qty FROM (SELECT product_id, SUM(quantity)::int AS qty FROM order_items WHERE order_id = $1 GROUP BY product_id) x
             WHERE p.id = x.product_id`, [o0.id]);
@@ -286,6 +287,7 @@ export function customerTablesRouter({ pool, config }) {
       let { rows: [s] } = await c.query('SELECT id FROM dining_sessions WHERE table_id = $1 AND closed_at IS NULL', [t.id]);
       if (!s) ({ rows: [s] } = await c.query('INSERT INTO dining_sessions (merchant_id, table_id) VALUES ($1, $2) RETURNING id', [t.merchant_id, t.id]));
 
+      await stockReason(c, 'table_order');
       const subtotal = items.reduce((sum, p) => sum + p.price_cents * wanted.get(p.id), 0);
       const { rows: [o] } = await c.query(
         `INSERT INTO orders (merchant_id, customer_id, order_type, table_id, dining_session_id, contact_name, payment_method,

@@ -1,6 +1,6 @@
 // Merchant API: shop, verification, products, orders, deliveries, returns, handbacks, daily report.
 import { Router } from 'express';
-import { withTx, notify, addDeliveryEvent } from '../db.js';
+import { withTx, notify, addDeliveryEvent, stockReason } from '../db.js';
 import { ah, bad, conflict, forbidden, notFound } from '../errors.js';
 import { accountAuth } from '../auth.js';
 import { randomToken, last4 } from '../security.js';
@@ -42,7 +42,8 @@ function validTimezone(tz) {
 }
 
 /** Restore stock for an order's items (cancel / returned parcel). */
-async function restockOrder(db, orderId) {
+async function restockOrder(db, orderId, reason = 'cancelled') {
+  await stockReason(db, reason);
   await db.query(
     `UPDATE products p SET stock = p.stock + x.qty, updated_at = now()
        FROM (SELECT product_id, SUM(quantity)::int AS qty FROM order_items WHERE order_id = $1 GROUP BY product_id) x
@@ -222,11 +223,14 @@ export function merchantRouter({ pool, cipher }) {
     };
     const set = Object.entries(fields).filter(([, v]) => v !== null);
     if (!set.length) throw bad('Nothing to update');
-    const { rows: [p] } = await pool.query(
-      `UPDATE products SET ${set.map(([k], i) => `${k} = $${i + 3}`).join(', ')}, updated_at = now()
-        WHERE id = $1 AND merchant_id = $2 RETURNING *`,
-      [productId, m.id, ...set.map(([, v]) => v)],
-    );
+    const { rows: [p] } = await withTx(pool, async (c) => {
+      await stockReason(c, 'count', { accountId: req.account.id, note: 'Edited on the product screen' });
+      return c.query(
+        `UPDATE products SET ${set.map(([k], i) => `${k} = $${i + 3}`).join(', ')}, updated_at = now()
+          WHERE id = $1 AND merchant_id = $2 RETURNING *`,
+        [productId, m.id, ...set.map(([, v]) => v)],
+      );
+    });
     if (!p) throw notFound('Product not found');
     res.json({ product: p });
   }));
@@ -408,11 +412,12 @@ export function merchantRouter({ pool, cipher }) {
       if (!x) throw conflict('Only approved returns can be refunded');
       if (x.restock) {
         if (x.order_item_id) {
+          await stockReason(c, 'returned', { accountId: req.account.id });
           await c.query(
             `UPDATE products p SET stock = p.stock + i.quantity, updated_at = now()
                FROM order_items i WHERE i.id = $1 AND p.id = i.product_id`, [x.order_item_id]);
         } else {
-          await restockOrder(c, x.order_id);
+          await restockOrder(c, x.order_id, 'returned');
         }
       }
       if (x.customer_id) await notify(c, { customerId: x.customer_id, type: 'return_refunded', payload: { return_id: x.id, refund_cents: x.refund_cents } });

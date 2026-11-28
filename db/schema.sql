@@ -1549,3 +1549,96 @@ CREATE OR REPLACE VIEW sales_transactions AS
     FROM offline_sales s;
 CREATE INDEX IF NOT EXISTS orders_created ON orders (created_at);
 CREATE INDEX IF NOT EXISTS offline_sales_time ON offline_sales (sold_at);
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- v7 · Inventory control: every stock change is written down by the database
+-- (who, why, before → after). Used for adjustments, stock at any past date and turnover.
+-- ═════════════════════════════════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id          BIGSERIAL PRIMARY KEY,
+  merchant_id BIGINT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+  product_id  BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  change      INTEGER NOT NULL CHECK (change <> 0),
+  stock_after INTEGER NOT NULL CHECK (stock_after >= 0),
+  reason      TEXT NOT NULL CHECK (reason IN ('initial', 'order', 'table_order', 'walk_in_sale', 'cancelled', 'returned',
+                                               'received', 'count', 'damaged', 'other')),
+  note        TEXT CHECK (char_length(note) <= 300),
+  account_id  BIGINT REFERENCES accounts(id) ON DELETE SET NULL,         -- who made it (NULL = customer order / system)
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS stock_movements_product ON stock_movements (product_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS stock_movements_shop ON stock_movements (merchant_id, created_at DESC);
+
+-- The app says why the stock changes with:  SELECT set_config('app.stock_reason', 'received', true)
+-- (and optionally app.stock_note / app.account_id). Without it the change is still recorded, as 'other'.
+CREATE OR REPLACE FUNCTION record_stock_movement() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE r TEXT := NULLIF(current_setting('app.stock_reason', true), '');
+        acc TEXT := NULLIF(current_setting('app.account_id', true), '');
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.stock = 0 THEN RETURN NULL; END IF;
+    INSERT INTO stock_movements (merchant_id, product_id, change, stock_after, reason, account_id)
+    VALUES (NEW.merchant_id, NEW.id, NEW.stock, NEW.stock, 'initial', acc::bigint);
+  ELSIF NEW.stock IS DISTINCT FROM OLD.stock THEN
+    INSERT INTO stock_movements (merchant_id, product_id, change, stock_after, reason, note, account_id)
+    VALUES (NEW.merchant_id, NEW.id, NEW.stock - OLD.stock, NEW.stock, COALESCE(r, 'other'),
+            NULLIF(current_setting('app.stock_note', true), ''), acc::bigint);
+  END IF;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS products_stock_movement ON products;
+CREATE TRIGGER products_stock_movement AFTER INSERT OR UPDATE OF stock ON products
+  FOR EACH ROW EXECUTE FUNCTION record_stock_movement();
+
+-- History can't be edited.
+CREATE OR REPLACE FUNCTION stock_movements_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM products WHERE id = OLD.product_id) THEN RETURN OLD; END IF;  -- product deleted
+  RAISE EXCEPTION 'stock history cannot be changed';
+END $$;
+DROP TRIGGER IF EXISTS stock_movements_no_change ON stock_movements;
+CREATE TRIGGER stock_movements_no_change BEFORE UPDATE OR DELETE ON stock_movements
+  FOR EACH ROW EXECUTE FUNCTION stock_movements_append_only();
+
+-- Inventory per product for a period: sold (app + walk-in), stock at start and now, average stock, turnover, days left, rank.
+-- Stock at the start = stock now − all changes since the start (from stock_movements).
+CREATE OR REPLACE FUNCTION inventory_report(p_merchant BIGINT, p_from TIMESTAMPTZ, p_to TIMESTAMPTZ)
+RETURNS TABLE (product_id BIGINT, name TEXT, sku TEXT, price_cents INTEGER, stock_now INTEGER, reorder_level INTEGER,
+               stock_start INTEGER, stock_end INTEGER, average_stock NUMERIC, units_sold INTEGER, amount_cents BIGINT,
+               turnover NUMERIC, days_of_stock NUMERIC, stock_value_cents BIGINT, rank_units INTEGER, rank_amount INTEGER)
+LANGUAGE sql STABLE AS $$
+  WITH sold AS (
+    SELECT i.product_id, SUM(i.quantity)::int AS units, SUM(i.quantity * i.unit_price_cents)::bigint AS amount
+      FROM order_items i JOIN orders o ON o.id = i.order_id
+     WHERE o.merchant_id = p_merchant AND o.status NOT IN ('cancelled', 'returned') AND o.created_at >= p_from AND o.created_at < p_to
+     GROUP BY i.product_id
+    UNION ALL
+    SELECT i.product_id, SUM(i.quantity)::int, SUM(i.quantity * i.unit_price_cents)::bigint
+      FROM offline_sale_items i JOIN offline_sales s ON s.id = i.sale_id
+     WHERE s.merchant_id = p_merchant AND s.sold_at >= p_from AND s.sold_at < p_to
+     GROUP BY i.product_id),
+  s AS (SELECT product_id, SUM(units)::int AS units, SUM(amount)::bigint AS amount FROM sold GROUP BY product_id),
+  mv AS (
+    SELECT product_id,
+           COALESCE(SUM(change) FILTER (WHERE created_at >= p_from), 0)::int AS since_from,
+           COALESCE(SUM(change) FILTER (WHERE created_at >= p_to), 0)::int AS since_to
+      FROM stock_movements WHERE merchant_id = p_merchant GROUP BY product_id),
+  base AS (
+    SELECT p.id, p.name, p.sku, p.price_cents, p.stock, p.low_stock_threshold,
+           GREATEST(p.stock - COALESCE(mv.since_from, 0), 0) AS st_start,
+           GREATEST(p.stock - COALESCE(mv.since_to, 0), 0) AS st_end,
+           COALESCE(s.units, 0) AS units, COALESCE(s.amount, 0) AS amount
+      FROM products p LEFT JOIN mv ON mv.product_id = p.id LEFT JOIN s ON s.product_id = p.id
+     WHERE p.merchant_id = p_merchant AND (p.active OR s.units > 0))
+  SELECT id, name, sku, price_cents, stock, low_stock_threshold, st_start, st_end,
+         round((st_start + st_end) / 2.0, 1),
+         units, amount,
+         CASE WHEN (st_start + st_end) = 0 THEN NULL ELSE round(units / ((st_start + st_end) / 2.0), 2) END,
+         CASE WHEN units = 0 THEN NULL
+              ELSE round(stock / (units / GREATEST(EXTRACT(EPOCH FROM (p_to - p_from)) / 86400, 1)), 1) END,
+         (stock::bigint * price_cents),
+         (RANK() OVER (ORDER BY units DESC))::int,
+         (RANK() OVER (ORDER BY amount DESC))::int
+    FROM base
+   ORDER BY units DESC, amount DESC, name
+$$;

@@ -1,6 +1,6 @@
 // Customer API (Telegram Mini App): browse/search a shop, saved details & addresses, place orders, returns.
 import { Router } from 'express';
-import { withTx, notify } from '../db.js';
+import { withTx, notify, stockReason } from '../db.js';
 import { ah, bad, conflict, notFound } from '../errors.js';
 import { customerAuth } from '../auth.js';
 import { str, int, oneOf, bool, phone, coords, id, paramId } from '../validate.js';
@@ -197,6 +197,7 @@ export function customerRouter({ pool, config }) {
         address = { address_text: newAddress.text, latitude: newAddress.lat, longitude: newAddress.lng };
       }
 
+      await stockReason(c, 'order');
       const subtotal = products.reduce((s, p) => s + p.price_cents * wanted.get(p.id), 0);
       const { rows: [o] } = await c.query(
         `INSERT INTO orders (merchant_id, customer_id, contact_name, contact_phone, address_text, latitude, longitude,
