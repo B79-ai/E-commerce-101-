@@ -11,6 +11,7 @@ import { merchantTablesRouter, customerTablesRouter } from './routes/tables.js';
 import { adminReportsRouter, publicReportsRouter } from './routes/reports.js';
 import { adminSalesRouter } from './routes/adminSales.js';
 import { merchantInventoryRouter } from './routes/inventory.js';
+import { adminLiveRouter } from './routes/adminLive.js';
 
 /**
  * @param {object} deps
@@ -65,6 +66,7 @@ export function createApp({ pool, config, sendOtp }) {
   app.use('/api/delivery', deliveryRouter(ctx));
   app.use('/api/admin/reports', adminReportsRouter(ctx));        // transaction reports for authorities
   app.use('/api/admin', adminSalesRouter(ctx));                 // sales: volume, transactions, amount
+  app.use('/api/admin', adminLiveRouter(ctx));                  // live map + categories
   app.use('/api/admin', adminRouter(ctx));
   app.use('/api', filesRouter(ctx));
   app.use('/api/reports', publicReportsRouter(ctx));             // QR on a printed report: genuine?
