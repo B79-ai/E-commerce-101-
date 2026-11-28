@@ -18,7 +18,7 @@ async function requireCustomer(db, tgUser) {
 }
 
 /** Insert or update the customer for this Telegram user; returns the row. */
-async function upsertCustomer(db, tgUser, { fullName, phone: ph, phoneSource }) {
+export async function upsertCustomer(db, tgUser, { fullName, phone: ph, phoneSource }) {
   const { rows: [c] } = await db.query(
     `INSERT INTO customers (telegram_user_id, telegram_username, full_name, phone, phone_source, language_code)
      VALUES ($1, $2, $3, $4, $5, $6)

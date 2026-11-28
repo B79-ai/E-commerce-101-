@@ -3,6 +3,7 @@ export function loadConfig(env = process.env) {
     port: Number(env.PORT || 3000),
     databaseUrl: env.DATABASE_URL,
     botToken: env.TELEGRAM_BOT_TOKEN,
+    botUsername: (env.TELEGRAM_BOT_USERNAME || 'your_bot').replace(/^@/, ''), // for t.me links printed on table QR cards
     initDataMaxAgeSec: Number(env.INIT_DATA_MAX_AGE_SEC || 86400),
     dataEncryptionKey: env.DATA_ENCRYPTION_KEY,
     adminToken: env.ADMIN_TOKEN || '',

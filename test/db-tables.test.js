@@ -43,6 +43,7 @@ test('tables need dine-in turned on; labels and QR codes are unique', async () =
   await rejects(`INSERT INTO dining_tables (merchant_id, label, qr_token_hash) VALUES (2, 'T1', 'h-x')`, [], /turn on dine-in/);
   await db.query(`INSERT INTO dining_tables (id, merchant_id, label, area, seats, qr_token_hash) VALUES
     (5, 1, 'T5', 'Window', 4, 'h5'), (7, 1, 'T7', 'Outdoor', 6, 'h7')`);
+  await rejects(`UPDATE dining_tables SET qr_code = 'bad code!' WHERE id = 5`, [], /check/);
   await rejects(`INSERT INTO dining_tables (merchant_id, label, qr_token_hash) VALUES (1, 'T5', 'h-new')`, [], /duplicate/);
   await rejects(`INSERT INTO dining_tables (merchant_id, label, qr_token_hash) VALUES (1, 'T9', 'h5')`, [], /duplicate/);
 });

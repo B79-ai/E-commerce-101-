@@ -1355,3 +1355,7 @@ CREATE OR REPLACE VIEW dining_table_status AS
     LEFT JOIN orders o ON o.dining_session_id = s.id
    WHERE t.active
    GROUP BY t.merchant_id, t.id, t.label, t.area, t.seats, s.id, s.opened_at, s.bill_requested_at;
+
+-- Table QR codes are printed on the table for everyone to see, so the code itself is kept (to reprint the card);
+-- "Make new code" replaces it and the old card stops working.
+ALTER TABLE dining_tables ADD COLUMN IF NOT EXISTS qr_code TEXT UNIQUE CHECK (qr_code ~ '^[A-Za-z0-9_-]{8,40}$');

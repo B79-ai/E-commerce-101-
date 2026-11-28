@@ -7,6 +7,7 @@ import { deliveryRouter } from './routes/delivery.js';
 import { customerRouter } from './routes/customer.js';
 import { filesRouter } from './routes/files.js';
 import { adminRouter } from './routes/admin.js';
+import { merchantTablesRouter, customerTablesRouter } from './routes/tables.js';
 
 /**
  * @param {object} deps
@@ -55,10 +56,12 @@ export function createApp({ pool, config, sendOtp }) {
   }));
 
   app.use('/api/accounts', accountsRouter(ctx));
+  app.use('/api/merchant/tables', merchantTablesRouter(ctx));   // café & restaurant tables + QR codes
   app.use('/api/merchant', merchantRouter(ctx));
   app.use('/api/delivery', deliveryRouter(ctx));
   app.use('/api/admin', adminRouter(ctx));
   app.use('/api', filesRouter(ctx));
+  app.use('/api/tables', customerTablesRouter(ctx));            // guests ordering from a table QR
   app.use('/api', customerRouter(ctx));
 
   app.use((_req, res) => res.status(404).json({ error: 'Not found' }));
