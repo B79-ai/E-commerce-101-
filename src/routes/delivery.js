@@ -1,6 +1,6 @@
 // Delivery partner API: verification, QR pickup, deliver with proof + COD proof, cash/parcel handback.
 import { Router } from 'express';
-import { withTx, notify, addDeliveryEvent } from '../db.js';
+import { withTx, notify, addDeliveryEvent, actAs } from '../db.js';
 import { ah, bad, conflict, forbidden, notFound } from '../errors.js';
 import { accountAuth } from '../auth.js';
 import { last4 } from '../security.js';
@@ -126,6 +126,7 @@ export function deliveryRouter({ pool, cipher }) {
     const at = coords(req.body);                                   // rider's GPS at pickup (shown on the transaction report)
     const pickupPhoto = await assertOwnFile(pool, id(req.body, 'pickup_photo_file_id'), me(req), ['pickup_photo'], 'pickup_photo_file_id');
     const taken = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const p = await loadApprovedPartner(c, req.account.id);
       const m = await merchantByPickupCode(c, code);
       const { rows } = await c.query(
@@ -185,6 +186,7 @@ export function deliveryRouter({ pool, cipher }) {
 
   r.post('/deliveries/:id/start', ah(async (req, res) => {
     const d = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const d0 = await ownDelivery(c, req);
       if (d0.status !== 'picked_up') throw conflict(`Delivery is ${d0.status}`);
       await addDeliveryEvent(c, d0.id, { actor: 'delivery', accountId: req.account.id, type: 'out_for_delivery' });
@@ -204,6 +206,7 @@ export function deliveryRouter({ pool, cipher }) {
     const at = coords(b);                                          // rider's GPS at the door
     const accuracy = int(b, 'location_accuracy_m', { min: 0, max: 100000 });
     const d = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const d0 = await ownDelivery(c, req);
       if (!['picked_up', 'out_for_delivery'].includes(d0.status)) throw conflict(`Delivery is ${d0.status}`);
       let cod = { method: null, collected: null, proof: null };
@@ -241,6 +244,7 @@ export function deliveryRouter({ pool, cipher }) {
   r.post('/deliveries/:id/fail', ah(async (req, res) => {
     const reason = str(req.body, 'reason', { required: true, max: 500 });
     const d = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const d0 = await ownDelivery(c, req);
       if (!['picked_up', 'out_for_delivery'].includes(d0.status)) throw conflict(`Delivery is ${d0.status}`);
       const { rows: [u] } = await c.query(
@@ -268,6 +272,7 @@ export function deliveryRouter({ pool, cipher }) {
     const code = pickupCode(req.body);
     const photo = await assertOwnFile(pool, id(req.body, 'photo_file_id'), me(req), ['handback_photo'], 'photo_file_id');
     const result = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const p = await loadApprovedPartner(c, req.account.id);
       const m = await merchantByPickupCode(c, code);
       const { rows: items } = await c.query(

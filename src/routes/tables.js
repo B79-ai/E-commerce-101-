@@ -4,7 +4,7 @@
 // Guest     /api/tables/:code …      open the menu from the table QR, order rounds, call waiter, ask for the bill
 import { Router } from 'express';
 import QRCode from 'qrcode';
-import { withTx, notify, stockReason } from '../db.js';
+import { withTx, notify, stockReason, actAs } from '../db.js';
 import { ah, bad, conflict, notFound } from '../errors.js';
 import { accountAuth, customerAuth } from '../auth.js';
 import { randomToken, sha256 } from '../security.js';
@@ -178,6 +178,7 @@ body { margin: 0; font-family: Arial, sans-serif; }
   r.post('/orders/:orderId/status', need('orders', 'edit'), ah(async (req, res) => {
     const status = oneOf(req.body || {}, 'status', ['confirmed', 'preparing', 'ready', 'served', 'cancelled'], { required: true });
     const o = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const { rows: [o0] } = await c.query(
         `SELECT * FROM orders WHERE id = $1 AND merchant_id = $2 AND order_type = 'dine_in' FOR UPDATE`, [paramId(req.params.orderId), req.ctx.merchantId]);
       if (!o0) throw notFound('Order not found');
@@ -202,6 +203,7 @@ body { margin: 0; font-family: Arial, sans-serif; }
     const paid = int(req.body || {}, 'paid_cents', { min: 0, max: 1_000_000_000 });
     const method = oneOf(req.body || {}, 'paid_method', ['cash', 'bank', 'credit'], { def: 'cash' });   // how the bill was paid
     const out = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const { rows: [s] } = await c.query('SELECT * FROM dining_sessions WHERE table_id = $1 AND closed_at IS NULL FOR UPDATE', [t.id]);
       if (!s) throw conflict('This table has no open bill');
       const { rows: [{ bill, waiting }] } = await c.query(
@@ -273,6 +275,7 @@ export function customerTablesRouter({ pool, config }) {
     }
     const note = str(b, 'note', { max: 500 });
     const out = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const t = await tableByCode(c, code(req), { lock: true });     // locking the table: two guests ordering at once share one bill
       if (!t.is_open) throw conflict('The café is closed right now');
       const ids = [...wanted.keys()];
@@ -316,6 +319,7 @@ export function customerTablesRouter({ pool, config }) {
   r.post('/:code/calls', auth, ah(async (req, res) => {
     const kind = oneOf(req.body || {}, 'kind', ['waiter', 'bill'], { required: true });
     const out = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const t = await tableByCode(c, code(req), { lock: true });
       const { rows: [s] } = await c.query('SELECT id FROM dining_sessions WHERE table_id = $1 AND closed_at IS NULL', [t.id]);
       if (kind === 'bill' && !s) throw conflict('Nothing ordered at this table yet');

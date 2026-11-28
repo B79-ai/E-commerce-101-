@@ -1923,3 +1923,148 @@ END $$;
 DROP TRIGGER IF EXISTS orders_takeaway_code ON orders;
 CREATE TRIGGER orders_takeaway_code BEFORE INSERT ON orders FOR EACH ROW EXECUTE FUNCTION takeaway_pickup_code();
 CREATE INDEX IF NOT EXISTS orders_takeaway_queue ON orders (merchant_id, pickup_day, status) WHERE order_type = 'takeaway';
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- v11 · Transaction history timeline: every sale (delivery, takeaway, dine-in, walk-in, wholesale)
+-- with its steps in order and its stage — ongoing (waiting for the shop), processing, done.
+-- The steps are written by the database itself when a status changes, so the app can't skip or forge one.
+-- Who did a step: the app sets  set_config('app.account_id', <id>, true)  in the same transaction.
+-- ═════════════════════════════════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS transaction_steps (
+  id          BIGSERIAL PRIMARY KEY,
+  merchant_id BIGINT NOT NULL REFERENCES merchants(id),
+  source      TEXT NOT NULL CHECK (source IN ('order', 'walk_in')),
+  ref_id      BIGINT NOT NULL,                                     -- orders.id or offline_sales.id
+  step        TEXT NOT NULL CHECK (step IN ('placed', 'confirmed', 'preparing', 'ready', 'served', 'out_for_delivery',
+                'delivered', 'delivery_failed', 'picked_up', 'paid',
+                'credit_paid', 'cancelled', 'returned', 'sold')),
+  actor       TEXT NOT NULL CHECK (actor IN ('customer', 'shop', 'delivery', 'system')),
+  account_id  BIGINT REFERENCES accounts(id) ON DELETE SET NULL,
+  details     JSONB NOT NULL DEFAULT '{}'::jsonb,
+  at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS transaction_steps_ref ON transaction_steps (source, ref_id, at, id);
+CREATE INDEX IF NOT EXISTS transaction_steps_merchant ON transaction_steps (merchant_id, at DESC);
+
+-- History can't be rewritten.
+CREATE OR REPLACE FUNCTION transaction_steps_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'transaction history is append-only'; END $$;
+DROP TRIGGER IF EXISTS transaction_steps_no_change ON transaction_steps;
+CREATE TRIGGER transaction_steps_no_change BEFORE UPDATE OR DELETE ON transaction_steps
+  FOR EACH ROW EXECUTE FUNCTION transaction_steps_append_only();
+
+CREATE OR REPLACE FUNCTION txn_actor_account() RETURNS BIGINT LANGUAGE sql STABLE AS $$
+  SELECT NULLIF(current_setting('app.account_id', true), '')::bigint $$;
+
+CREATE OR REPLACE FUNCTION txn_step(m BIGINT, src TEXT, ref BIGINT, st TEXT, who TEXT, acc BIGINT, det JSONB DEFAULT '{}'::jsonb)
+RETURNS void LANGUAGE sql AS $$
+  INSERT INTO transaction_steps (merchant_id, source, ref_id, step, actor, account_id, details) VALUES (m, src, ref, st, who, acc, det) $$;
+
+-- Orders: placed, every status change, credit paid.
+CREATE OR REPLACE FUNCTION orders_txn_steps() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE acc BIGINT := txn_actor_account();
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.status IN ('out_for_delivery', 'delivered') AND acc IS NULL THEN   -- the rider carrying it
+    SELECT dp.account_id INTO acc FROM deliveries d JOIN delivery_partners dp ON dp.id = d.delivery_partner_id WHERE d.order_id = NEW.id;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    PERFORM txn_step(NEW.merchant_id, 'order', NEW.id, 'placed', CASE WHEN NEW.customer_id IS NOT NULL OR acc IS NULL THEN 'customer' ELSE 'shop' END,
+                     acc, jsonb_build_object('payment', NEW.payment_method, 'total_cents', NEW.total_cents));
+    RETURN NEW;
+  END IF;
+  IF NEW.status IS DISTINCT FROM OLD.status AND NEW.status <> 'placed' THEN
+    PERFORM txn_step(NEW.merchant_id, 'order', NEW.id, NEW.status,
+      CASE WHEN NEW.status IN ('out_for_delivery', 'delivered') THEN 'delivery' WHEN acc IS NULL THEN 'system' ELSE 'shop' END,
+      acc, CASE WHEN NEW.status = 'picked_up' THEN jsonb_build_object('paid_method', NEW.counter_paid_method) ELSE '{}'::jsonb END);
+  END IF;
+  IF NEW.credit_settled_at IS NOT NULL AND OLD.credit_settled_at IS NULL THEN
+    PERFORM txn_step(NEW.merchant_id, 'order', NEW.id, 'credit_paid', 'shop', acc, jsonb_build_object('method', NEW.credit_settled_method));
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS orders_txn_steps ON orders;
+CREATE TRIGGER orders_txn_steps AFTER INSERT OR UPDATE OF status, credit_settled_at ON orders
+  FOR EACH ROW EXECUTE FUNCTION orders_txn_steps();
+
+-- Parcels: a failed delivery attempt goes on the order's timeline (picked up / delivered / returned are order statuses).
+CREATE OR REPLACE FUNCTION deliveries_txn_steps() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE rider BIGINT;
+BEGIN
+  IF NEW.order_id IS NULL OR NEW.status <> 'failed' OR OLD.status = 'failed' THEN RETURN NEW; END IF;
+  SELECT account_id INTO rider FROM delivery_partners WHERE id = NEW.delivery_partner_id;
+  PERFORM txn_step(NEW.merchant_id, 'order', NEW.order_id, 'delivery_failed', 'delivery', COALESCE(txn_actor_account(), rider),
+                   jsonb_build_object('reason', NEW.failure_reason));
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS deliveries_txn_steps ON deliveries;
+CREATE TRIGGER deliveries_txn_steps AFTER UPDATE OF status ON deliveries FOR EACH ROW EXECUTE FUNCTION deliveries_txn_steps();
+
+-- Dine-in: "Paid · table free" finishes every round on that bill.
+CREATE OR REPLACE FUNCTION dining_sessions_txn_steps() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.closed_at IS NOT NULL AND OLD.closed_at IS NULL THEN
+    INSERT INTO transaction_steps (merchant_id, source, ref_id, step, actor, account_id, details)
+    SELECT o.merchant_id, 'order', o.id, 'paid', 'shop', COALESCE(txn_actor_account(), NEW.closed_by), jsonb_build_object('paid_method', NEW.paid_method)
+      FROM orders o WHERE o.dining_session_id = NEW.id AND o.status <> 'cancelled';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS dining_sessions_txn_steps ON dining_sessions;
+CREATE TRIGGER dining_sessions_txn_steps AFTER UPDATE OF closed_at ON dining_sessions FOR EACH ROW EXECUTE FUNCTION dining_sessions_txn_steps();
+
+-- Walk-in sales: sold; credit paid later.
+CREATE OR REPLACE FUNCTION offline_sales_txn_steps() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO transaction_steps (merchant_id, source, ref_id, step, actor, account_id, details, at)
+    VALUES (NEW.merchant_id, 'walk_in', NEW.id, 'sold', 'shop', NEW.recorded_by,
+            jsonb_build_object('payment', NEW.payment_method, 'channel', NEW.channel), NEW.sold_at);   -- sold offline: the real time
+  ELSIF NEW.credit_settled_at IS NOT NULL AND OLD.credit_settled_at IS NULL THEN
+    PERFORM txn_step(NEW.merchant_id, 'walk_in', NEW.id, 'credit_paid', 'shop', txn_actor_account(), jsonb_build_object('method', NEW.credit_settled_method));
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS offline_sales_txn_steps ON offline_sales;
+CREATE TRIGGER offline_sales_txn_steps AFTER INSERT OR UPDATE OF credit_settled_at ON offline_sales
+  FOR EACH ROW EXECUTE FUNCTION offline_sales_txn_steps();
+
+-- Sales made before this version get a starting history from the times already stored (runs once per sale).
+INSERT INTO transaction_steps (merchant_id, source, ref_id, step, actor, details, at)
+SELECT o.merchant_id, 'order', o.id, x.step, x.actor, '{"from":"backfill"}'::jsonb, x.at
+  FROM orders o
+  CROSS JOIN LATERAL (VALUES ('placed', 'customer', o.created_at),
+                             (CASE WHEN o.status = 'placed' THEN NULL ELSE o.status END, 'system', COALESCE(o.picked_up_at, o.updated_at))) x(step, actor, at)
+ WHERE x.step IS NOT NULL AND NOT EXISTS (SELECT 1 FROM transaction_steps t WHERE t.source = 'order' AND t.ref_id = o.id);
+INSERT INTO transaction_steps (merchant_id, source, ref_id, step, actor, account_id, details, at)
+SELECT s.merchant_id, 'walk_in', s.id, 'sold', 'shop', s.recorded_by, '{"from":"backfill"}'::jsonb, s.sold_at
+  FROM offline_sales s WHERE NOT EXISTS (SELECT 1 FROM transaction_steps t WHERE t.source = 'walk_in' AND t.ref_id = s.id);
+
+-- One row per sale with its stage. Done = finished (delivered, picked up, paid, sold) and nothing owed, or cancelled / returned.
+CREATE OR REPLACE VIEW transaction_feed AS
+  SELECT o.merchant_id, 'order'::text AS source, o.id AS ref_id,
+         COALESCE(o.txn_no, '#' || o.id) AS ref,
+         CASE WHEN o.is_wholesale THEN 'wholesale' ELSE o.order_type END AS type,
+         o.order_type, o.is_wholesale, o.status,
+         COALESCE(o.contact_name, dt.label) AS who,
+         o.pickup_code, dt.label AS table_label,
+         o.total_cents, o.payment_method,
+         COALESCE(ds.paid_method, o.counter_paid_method, o.credit_settled_method) AS paid_method,
+         o.credit_due_date, o.created_at AS started_at,
+         CASE
+           WHEN o.status IN ('cancelled', 'returned') THEN 'done'
+           WHEN (o.status IN ('delivered', 'picked_up') OR (o.order_type = 'dine_in' AND ds.closed_at IS NOT NULL))
+                AND NOT (o.payment_method = 'credit' AND o.credit_settled_at IS NULL) THEN 'done'
+           WHEN o.status = 'placed' THEN 'ongoing'
+           ELSE 'processing' END AS stage,
+         CASE WHEN o.status IN ('cancelled', 'returned') THEN o.status
+              WHEN o.status IN ('delivered', 'picked_up') OR ds.closed_at IS NOT NULL THEN 'completed' ELSE NULL END AS outcome
+    FROM orders o
+    LEFT JOIN dining_sessions ds ON ds.id = o.dining_session_id
+    LEFT JOIN dining_tables dt ON dt.id = o.table_id
+  UNION ALL
+  SELECT s.merchant_id, 'walk_in', s.id, 'W-' || lpad(s.sale_no::text, 3, '0'), 'walk_in', 'walk_in', FALSE, 'sold',
+         COALESCE(s.customer_label, 'In shop'), NULL, NULL, s.total_cents, s.payment_method, s.credit_settled_method,
+         s.credit_due_date, s.sold_at,
+         CASE WHEN s.payment_method = 'credit' AND s.credit_settled_at IS NULL THEN 'processing' ELSE 'done' END,
+         CASE WHEN s.payment_method = 'credit' AND s.credit_settled_at IS NULL THEN NULL ELSE 'completed' END
+    FROM offline_sales s;

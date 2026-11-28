@@ -13,6 +13,7 @@ import { adminSalesRouter } from './routes/adminSales.js';
 import { merchantInventoryRouter } from './routes/inventory.js';
 import { adminLiveRouter } from './routes/adminLive.js';
 import { customerTakeawayRouter, merchantTakeawayRouter } from './routes/takeaway.js';
+import { merchantTransactionsRouter } from './routes/transactions.js';
 
 /**
  * @param {object} deps
@@ -64,6 +65,7 @@ export function createApp({ pool, config, sendOtp }) {
   app.use('/api/merchant/tables', merchantTablesRouter(ctx));   // café & restaurant tables + QR codes
   app.use('/api/merchant/inventory', merchantInventoryRouter(ctx)); // stock control, turnover, ranking
   app.use('/api/merchant/takeaway', merchantTakeawayRouter(ctx));   // café takeaway queue
+  app.use('/api/merchant/transactions', merchantTransactionsRouter(ctx)); // history timeline: ongoing → processing → done
   app.use('/api/merchant', merchantRouter(ctx));
   app.use('/api/delivery', deliveryRouter(ctx));
   app.use('/api/admin/reports', adminReportsRouter(ctx));        // transaction reports for authorities

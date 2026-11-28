@@ -4,7 +4,7 @@
 //             GET  /api/merchant/takeaway?day=YYYY-MM-DD        the queue for a day (default today)
 //             POST /api/merchant/takeaway/:id/status            { status: preparing | ready | picked_up | cancelled, pickup_code, paid_method }
 import { Router } from 'express';
-import { withTx, notify, stockReason } from '../db.js';
+import { withTx, notify, stockReason, actAs } from '../db.js';
 import { ah, bad, conflict, notFound } from '../errors.js';
 import { accountAuth, customerAuth } from '../auth.js';
 import { str, int, oneOf, bool, id, phone, paramId } from '../validate.js';
@@ -29,6 +29,7 @@ export function customerTakeawayRouter({ pool, config }) {
     const name = str(b, 'name', { max: 120 })
       ?? ([req.tgUser.first_name, req.tgUser.last_name].filter(Boolean).join(' ').slice(0, 120) || 'Guest');
     const out = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const { rows: [m] } = await c.query(
         `SELECT id, account_id, name, is_open, takeaway_enabled, prep_minutes FROM merchants
           WHERE handle = $1 AND verification_status = 'approved'`, [String(req.params.handle).toLowerCase()]);
@@ -111,6 +112,7 @@ export function merchantTakeawayRouter({ pool }) {
     const b = req.body || {};
     const status = oneOf(b, 'status', ['preparing', 'ready', 'picked_up', 'cancelled'], { required: true });
     const out = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const { rows: [o] } = await c.query(
         `SELECT * FROM orders WHERE id = $1 AND merchant_id = $2 AND order_type = 'takeaway' FOR UPDATE`, [paramId(req.params.id), req.ctx.merchantId]);
       if (!o) throw notFound('Takeaway order not found');

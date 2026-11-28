@@ -1,6 +1,6 @@
 // Merchant API: shop, verification, products, orders, deliveries, returns, handbacks, daily report.
 import { Router } from 'express';
-import { withTx, notify, addDeliveryEvent, stockReason } from '../db.js';
+import { withTx, notify, addDeliveryEvent, stockReason, actAs } from '../db.js';
 import { ah, bad, conflict, forbidden, notFound } from '../errors.js';
 import { accountAuth } from '../auth.js';
 import { randomToken, last4 } from '../security.js';
@@ -179,6 +179,7 @@ export function merchantRouter({ pool, cipher }) {
     const image = await assertOwnFile(pool, id(b, 'image_file_id'), me(req), ['product_photo'], 'image_file_id');
 
     const product = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const generate = !sku;
       if (generate) skuSource = 'generated';
       const prefix = m.handle.replace(/[^a-z0-9]/g, '').slice(0, 3).toUpperCase() || 'SKU';
@@ -224,6 +225,7 @@ export function merchantRouter({ pool, cipher }) {
     const set = Object.entries(fields).filter(([, v]) => v !== null);
     if (!set.length) throw bad('Nothing to update');
     const { rows: [p] } = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       await stockReason(c, 'count', { accountId: req.account.id, note: 'Edited on the product screen' });
       return c.query(
         `UPDATE products SET ${set.map(([k], i) => `${k} = $${i + 3}`).join(', ')}, updated_at = now()
@@ -257,6 +259,7 @@ export function merchantRouter({ pool, cipher }) {
     const orderId = paramId(req.params.id);
     const next = oneOf(req.body, 'status', ['confirmed', 'cancelled'], { required: true });
     const order = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const m = await loadMerchant(c, req);
       const { rows: [o] } = await c.query(
         'SELECT * FROM orders WHERE id = $1 AND merchant_id = $2 FOR UPDATE', [orderId, m.id]);
@@ -286,6 +289,7 @@ export function merchantRouter({ pool, cipher }) {
     const merchantNote = str(b, 'merchant_note', { max: 1000 });
 
     const delivery = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const m = await loadMerchant(c, req);
       requireApproved(m);
       let d;
@@ -405,6 +409,7 @@ export function merchantRouter({ pool, cipher }) {
   r.post('/returns/:id/refund', ah(async (req, res) => {
     const returnId = paramId(req.params.id);
     const rt = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const m = await loadMerchant(c, req);
       const { rows: [x] } = await c.query(
         `UPDATE returns SET status = 'refunded', refunded_at = now()
@@ -446,6 +451,7 @@ export function merchantRouter({ pool, cipher }) {
     const received = int(req.body, 'cash_received_cents', { required: true, min: 0, max: 100_000_000 });
     const note = str(req.body, 'note', { max: 1000 });
     const result = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const m = await loadMerchant(c, req);
       const { rows: [h] } = await c.query(
         `SELECT h.*, dp.account_id AS partner_account_id FROM handbacks h

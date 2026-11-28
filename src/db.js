@@ -48,3 +48,8 @@ export function stockReason(db, reason, { accountId = null, note = null } = {}) 
     [reason, accountId == null ? '' : String(accountId), note ?? ''],
   );
 }
+
+/** Say who is acting, so the database writes their name on the transaction timeline. Use inside a transaction. */
+export function actAs(db, accountId) {
+  return db.query(`SELECT set_config('app.account_id', $1, true)`, [accountId == null ? '' : String(accountId)]);
+}

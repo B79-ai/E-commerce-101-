@@ -3,7 +3,7 @@
 //   POST /api/merchant/inventory/:productId/adjust     { change: +12, reason: 'received' | 'count' | 'damaged' | 'returned' | 'other', note }
 //   GET  /api/merchant/inventory/:productId/movements  stock history (who, why, before → after)
 import { Router } from 'express';
-import { withTx, stockReason } from '../db.js';
+import { withTx, stockReason, actAs } from '../db.js';
 import { ah, bad, conflict, notFound } from '../errors.js';
 import { accountAuth } from '../auth.js';
 import { str, int, oneOf, paramId } from '../validate.js';
@@ -75,6 +75,7 @@ export function merchantInventoryRouter({ pool }) {
     const method = oneOf(req.body || {}, 'method', ['cash', 'bank'], { required: true });
     const table = source === 'order' ? 'orders' : 'offline_sales';
     const out = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const { rows: [x] } = await c.query(
         `UPDATE ${table} SET credit_settled_at = now(), credit_settled_method = $3
           WHERE id = $1 AND merchant_id = $2 AND payment_method = 'credit' AND credit_settled_at IS NULL
@@ -94,6 +95,7 @@ export function merchantInventoryRouter({ pool }) {
     const reason = oneOf(b, 'reason', ['received', 'count', 'damaged', 'returned', 'other'], { required: true });
     const note = str(b, 'note', { max: 300 });
     const out = await withTx(pool, async (c) => {
+      await actAs(c, req.account?.id);   // named on the transaction timeline
       const { rows: [p0] } = await c.query('SELECT id, name, stock FROM products WHERE id = $1 AND merchant_id = $2 FOR UPDATE',
         [paramId(req.params.productId), req.ctx.merchantId]);
       if (!p0) throw notFound('Product not found');
