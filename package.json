@@ -1,5 +1,5 @@
 {
-  "name": "shop-miniapp-backend",
+  "name": "zack-backend",
   "version": "0.1.0",
   "private": true,
   "description": "Backend for the Telegram shop mini app: saves customer details, addresses and orders in PostgreSQL.",

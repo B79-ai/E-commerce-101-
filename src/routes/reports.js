@@ -129,7 +129,7 @@ ${th.messages.map((x) => `<tr${x.reported ? ' style="background:#FEF2F2"' : ''}>
 </tbody></table></section>`).join('')}
 <footer style="margin-top:3mm"><span>CONFIDENTIAL · Annex A to ${esc(report.report_no)} · for ${esc(report.authority_name)} case ${esc(report.case_reference)} only.</span><span>End of chat record · ${totalMsgs} messages</span></footer>
 </div>` : '';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(report.report_no)} · ${esc(t.txn_no)}</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(config.appName || "Zack")} · ${esc(report.report_no)} · ${esc(t.txn_no)}</title>
 <style>
 @page { size: A4; margin: 0 }
 * { box-sizing: border-box }
@@ -148,7 +148,7 @@ footer { border-top: 1px solid #D4D7DE; padding-top: 1mm; font-size: 7px; color:
 ${report.revoked_at ? '.page::before { content: "REVOKED"; position: fixed; top: 40%; left: 20%; font-size: 90px; color: rgba(185,28,28,.18); transform: rotate(-25deg) }' : ''}
 </style></head><body><div class="page">
 <header style="display:flex;gap:4mm;align-items:flex-start;border-bottom:2px solid #111827;padding-bottom:2mm">
-<div style="flex:1"><div style="font-size:8.5px;font-weight:700;letter-spacing:.08em;color:#C2410C">TRANSACTION REPORT · FOR AUTHORISED REVIEW</div><h1>${esc(m.name)} → ${esc(c.name)}</h1><div>${status}</div></div>
+<div style="flex:1"><div style="font-size:8.5px;font-weight:700;letter-spacing:.08em;color:#C2410C">${esc((config.appName || "Zack").toUpperCase())} · TRANSACTION REPORT · FOR AUTHORISED REVIEW</div><h1>${esc(m.name)} → ${esc(c.name)}</h1><div>${status}</div></div>
 <div class="grid" style="grid-template-columns:auto auto;gap:0 3mm">${row('Transaction no.', `<b>${esc(t.txn_no)}</b>`)}${row('Order no.', `#${esc(t.order_id)}`)}${row('Delivery no.', d ? `D-${esc(d.delivery_id)}` : '—')}${row('Report no.', `<b>${esc(report.report_no)}</b>`)}${row('Printed', at(report.created_at))}${row('Requested by', `${esc(report.authority_name)} · ${esc(report.case_reference)}`)}</div>
 <div style="width:20mm;text-align:center"><div style="width:20mm;height:20mm">${qr.replace('<svg ', '<svg width="100%" height="100%" ')}</div><div style="font-size:6.5px;color:#5B6270">Scan to check this report is genuine</div></div>
 </header>
@@ -263,7 +263,7 @@ export function publicReportsRouter({ pool }) {
               m.name AS shop_name
          FROM authority_reports r JOIN orders o ON o.id = r.order_id JOIN merchants m ON m.id = o.merchant_id
         WHERE r.verify_code = $1`, [code]);
-    if (!rep) throw notFound('Unknown report — this paper was not issued by us');
+    if (!rep) throw notFound('Unknown report — this paper was not issued by Zack');
     res.json({ genuine: rep.intact && !rep.revoked_at, status: rep.revoked_at ? 'revoked' : (rep.intact ? 'valid' : 'altered'),
       report_no: rep.report_no, txn_no: rep.txn_no, shop: rep.shop_name, printed_at: rep.created_at,
       fingerprint_sha256: rep.fingerprint_sha256, revoked_at: rep.revoked_at, revoke_reason: rep.revoke_reason });
