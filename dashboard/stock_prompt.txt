@@ -1,0 +1,9 @@
+Research TICKER and reply with ONLY one JSON object (no markdown fences, no prose before or after) with exactly these keys, using your data tools for every value (null where unavailable):
+{"ticker":"TICKER","name":str,"sector":str,"industry":str,"description":str (2 sentences),"employees":int,
+"price":num,"price_date":"YYYY-MM-DD","day_change_pct":num,"market_cap":num (USD),"week52_high":num,"week52_low":num,
+"pe_trailing":num,"pe_forward":num,"peg":num,"price_to_sales":num,"price_to_book":num,"profit_margin_pct":num,"operating_margin_pct":num,"revenue_growth_pct":num,"earnings_growth_pct":num,"debt_to_equity":num,"dividend_yield_pct":num,"beta":num,
+"rating":str (consensus),"strong_buy":int,"buy":int,"hold":int,"sell":int,"strong_sell":int,"target_mean":num,"target_median":num,"target_high":num,"target_low":num,"eps_trailing":num,"eps_forward":num,
+"next_earnings_date":"YYYY-MM-DD","next_eps_estimate":num,"next_revenue_estimate":num (USD),
+"news":[{"date":"YYYY-MM-DD","headline":str,"summary":str (one sentence),"publisher":str}] (the 5 most important recent items),
+"takeaway":str (one plain-English sentence for a beginner),
+"prices":[["YYYY-MM-DD",open,high,low,close,volume], ...] (every trading day of the last 3 months, oldest first, daily price history)}
