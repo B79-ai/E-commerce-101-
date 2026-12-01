@@ -32,7 +32,7 @@
 .sr-val { font-size: var(--cds-font-size-heading); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sr-help { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 .sr-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--cds-gap-sm); }
-.sr-toggle { display: inline-flex; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); overflow: hidden; }
+.sr-toggle { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); overflow: hidden; }
 .sr-toggle button { font: inherit; font-size: var(--cds-font-size-caption); padding: 6px 12px; min-height: 32px; border: 0; background: transparent; color: var(--color-fg-muted); cursor: pointer; }
 .sr-toggle button[aria-pressed="true"] { background: var(--color-fg); color: var(--color-bg); }
 .sr-chart { position: relative; height: clamp(320px, 44vw, 440px); margin-top: var(--cds-gap-sm); }
@@ -238,9 +238,10 @@
       <h2 class="sr-h2">Major world indices: how to bet up or down</h2>
       <div class="sr-toggle sr-reg" role="group" aria-label="Region">
         <button type="button" data-reg="all" aria-pressed="true">All</button>
-        <button type="button" data-reg="Americas" aria-pressed="false">US</button>
-        <button type="button" data-reg="Asia" aria-pressed="false">Asia</button>
+        <button type="button" data-reg="Americas" aria-pressed="false">Americas</button>
+        <button type="button" data-reg="Asia" aria-pressed="false">Asia-Pacific</button>
         <button type="button" data-reg="Europe" aria-pressed="false">Europe</button>
+        <button type="button" data-reg="MEA" aria-pressed="false">Middle East &amp; Africa</button>
       </div>
     </div>
     <p class="sr-note">An index measures a whole market, so you trade a product that follows it. Green boxes hold products built to move <b>with</b> the index (positive correlation). Red boxes hold products built to move <b>against</b> it (negative correlation): they rise when the index falls. 2× or −2× means about twice the index’s move each day.</p>
