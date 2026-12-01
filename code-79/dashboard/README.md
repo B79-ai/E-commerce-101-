@@ -1,6 +1,6 @@
 # Stock Research page: refresh kit
 
-Files used to refresh the Stock Research dashboard artifact
+Lives in `code-79/dashboard/`. Run commands from `code-79/`. Files used to refresh the Stock Research dashboard artifact
 (https://claude.ai/artifact/2EangoKvHvmA9C68wjyBY5). Claude uses these from scheduled tasks.
 
 - `refresh_crypto.py OUT_DIR` fetches CoinGecko's top 100 coins and writes `crypto.json` (no API key needed).
