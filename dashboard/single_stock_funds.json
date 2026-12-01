@@ -1,0 +1,30 @@
+{
+ "AAPL": [
+  "AAPU 2\u00d7",
+  "AAPD \u22121\u00d7"
+ ],
+ "MSFT": [
+  "MSFU 2\u00d7",
+  "MSFD \u22121\u00d7"
+ ],
+ "NVDA": [
+  "NVDL 2\u00d7",
+  "NVDD \u22121\u00d7"
+ ],
+ "TSLA": [
+  "TSLL 2\u00d7",
+  "TSLQ \u22121\u00d7"
+ ],
+ "AMZN": [
+  "AMZU 2\u00d7",
+  "AMZD \u22121\u00d7"
+ ],
+ "GOOGL": [
+  "GGLL 2\u00d7",
+  "GGLS \u22121\u00d7"
+ ],
+ "META": [
+  "METU 2\u00d7",
+  "METD \u22121\u00d7"
+ ]
+}

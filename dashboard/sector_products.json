@@ -1,0 +1,98 @@
+[
+ {
+  "sector": "Technology",
+  "long": "XLK; 3× TECL",
+  "short": "TECS −3×; puts on XLK",
+  "note": ""
+ },
+ {
+  "sector": "Semiconductors",
+  "long": "SMH, SOXX; 3× SOXL",
+  "short": "SOXS −3×; puts on SMH or SOXX",
+  "note": ""
+ },
+ {
+  "sector": "Communication services",
+  "long": "XLC",
+  "short": "Puts on XLC; no common inverse fund",
+  "note": ""
+ },
+ {
+  "sector": "Consumer discretionary (retail, cars)",
+  "long": "XLY",
+  "short": "Puts on XLY; no common inverse fund",
+  "note": ""
+ },
+ {
+  "sector": "Consumer staples (food, household goods)",
+  "long": "XLP",
+  "short": "Puts on XLP; no common inverse fund",
+  "note": ""
+ },
+ {
+  "sector": "Financials (banks, insurance)",
+  "long": "XLF; 3× FAS",
+  "short": "FAZ −3×, SKF −2×; puts on XLF",
+  "note": ""
+ },
+ {
+  "sector": "Regional banks",
+  "long": "KRE",
+  "short": "Puts on KRE",
+  "note": ""
+ },
+ {
+  "sector": "Energy (oil and gas)",
+  "long": "XLE; 2× ERX",
+  "short": "ERY −2×; puts on XLE",
+  "note": ""
+ },
+ {
+  "sector": "Health care",
+  "long": "XLV",
+  "short": "Puts on XLV",
+  "note": ""
+ },
+ {
+  "sector": "Biotechnology",
+  "long": "XBI; 3× LABU",
+  "short": "LABD −3×; puts on XBI",
+  "note": ""
+ },
+ {
+  "sector": "Industrials",
+  "long": "XLI",
+  "short": "Puts on XLI",
+  "note": ""
+ },
+ {
+  "sector": "Materials and mining",
+  "long": "XLB",
+  "short": "Puts on XLB",
+  "note": ""
+ },
+ {
+  "sector": "Utilities",
+  "long": "XLU",
+  "short": "Puts on XLU",
+  "note": ""
+ },
+ {
+  "sector": "Real estate",
+  "long": "XLRE",
+  "short": "DRV −3×, SRS −2×; puts on XLRE",
+  "note": ""
+ },
+ {
+  "sector": "Gold miners",
+  "long": "GDX; 2× NUGT",
+  "short": "DUST −2×; puts on GDX",
+  "note": ""
+ },
+ {
+  "sector": "China internet",
+  "long": "KWEB",
+  "short": "Puts on KWEB",
+  "note": ""
+ }
+]
