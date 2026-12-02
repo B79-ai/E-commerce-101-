@@ -1,0 +1,5 @@
+Use your data tools for every value. Reply with ONLY one JSON object (no markdown fences, no prose) of this shape, null where a value is unavailable:
+{"markets":[{"index":"<index name exactly as given>","country":str,"index_level":num,"index_change_pct":num,"as_of":"YYYY-MM-DD",
+"companies":[{"ticker":str,"name":str,"sector":str,"industry":str,"market_cap_usd":num,"price":num,"currency":str,"change_pct":num,
+"book_value_per_share":num,"price_to_book":num,"revenue_growth_pct":num,"operating_margin_pct":num,"debt_to_equity":num,"us_adr":str or null,"nasdaq100":bool}]}]}
+Markets (give each index's latest close and daily change, and its 10 largest member companies by market value, with market value converted to US dollars): MARKETS

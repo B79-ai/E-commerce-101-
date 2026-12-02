@@ -1,0 +1,12 @@
+{
+  "updated": "2026-12-02T00:15:00Z",
+  "markets_loaded": [],
+  "next_markets": ["S&P 500", "Nikkei 225", "KOSPI 200", "SET50", "Hang Seng", "TAIEX", "Nifty 50", "Euro Stoxx 50", "FTSE 100", "CSI 300", "DAX", "CAC 40", "S&P/TSX 60", "S&P/ASX 200", "SMI", "Ibovespa"],
+  "details_done": [],
+  "correlation_built": false,
+  "page_section_built": false,
+  "notes": [
+    "2 Dec: a 3-market run hit Tauric's 60 requests/minute limit, retried, and used up the whole day's credits before returning anything. Ask for ONE market per run, and tell the agent the data service allows 60 requests per minute.",
+    "Prompt template: dashboard/map_prompt.txt (replace MARKETS)."
+  ]
+}
