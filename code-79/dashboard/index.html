@@ -124,6 +124,38 @@
 .sr-formula p { margin: 0; }
 .sr-formula .sr-help { margin: 0; }
 @media (max-width: 720px) { .sr-btgrid { grid-template-columns: minmax(0, 1fr); } }
+.sr-hedge { margin-top: var(--cds-gap-md); padding-top: var(--cds-gap-md); border-top: 1px solid var(--color-border-line); }
+.sr-hgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--cds-gap-sm) var(--cds-gap-md); margin: var(--cds-gap-sm) 0; }
+.sr-hgrid label { display: grid; gap: 4px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.sr-hgrid input { font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg); width: 100%; }
+.sr-hgrid select { font-size: 16px; width: 100%; }
+.sr-hres { display: grid; gap: var(--cds-gap-sm); }
+.sr-hbig { font-family: var(--font-anthropic-serif); font-size: clamp(28px, 4vw, 36px); font-variant-numeric: tabular-nums; margin: 0; }
+.sr-hcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--cds-gap-sm); }
+.sr-hcards div { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 8px 10px; }
+.sr-hcards p { margin: 0; }
+.sr-wmap { position: relative; height: clamp(460px, 56vw, 640px); margin-top: var(--cds-gap-sm); }
+.sr-wmap svg { display: block; width: 100%; height: 100%; }
+.sr-wmap text { pointer-events: none; }
+.sr-wdetail:empty { display: none; }
+.sr-wdetail { margin-top: var(--cds-gap-md); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-md); }
+.sr-wdetail h3 { margin: 0; font-family: var(--font-anthropic-serif); font-weight: 400; font-size: clamp(22px, 3vw, 28px); }
+.sr-wcols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--cds-gap-lg); }
+.sr-sig { display: flex; flex-wrap: wrap; gap: 6px; }
+.sr-sig span { font-size: var(--cds-font-size-caption); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--color-border-line); }
+.sr-sig .ok { color: var(--color-ok); border-color: color-mix(in srgb, var(--color-ok) 40%, transparent); background: color-mix(in srgb, var(--color-ok) 9%, transparent); }
+.sr-sig .bad { color: var(--color-bad); border-color: color-mix(in srgb, var(--color-bad) 40%, transparent); background: color-mix(in srgb, var(--color-bad) 9%, transparent); }
+.sr-plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sr-plist li { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; font-size: var(--cds-font-size-body); }
+.sr-plist li b { font-size: var(--cds-font-size-caption); }
+.sr-plist li b.up { color: var(--color-ok); }
+.sr-plist li b.down { color: var(--color-bad); }
+.sr-vsum { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--cds-gap-sm) 0; }
+.sr-vsum span { font-size: var(--cds-font-size-caption); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--color-border-line); color: var(--color-fg-muted); }
+.sr-vsum span b { color: var(--color-fg); }
+.sr-vtab td:nth-child(2), .sr-vtab th:nth-child(2) { text-align: left; }
+.sr-vtab td:first-child small { color: var(--color-fg-muted); display: block; font-size: var(--cds-font-size-caption); }
+.sr-vtab td:last-child { color: var(--color-ok); }
 .sr-tag { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--color-border-line); color: var(--color-fg-muted); margin-left: 4px; }
 .sr-ixgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--cds-gap-md); margin-top: var(--cds-gap-md); }
 .sr-ix { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-md, 12px); display: grid; gap: 8px; align-content: start; min-width: 0; }
@@ -165,7 +197,7 @@
 .sr-link { cursor: pointer; }
 .sr-link:hover, .sr-link:focus-visible { background: color-mix(in srgb, var(--color-fg) 5%, transparent); }
 @media (max-width: 900px) { .sr-mk { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 720px) { .sr-hero, .sr-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) { .sr-hero, .sr-two { grid-template-columns: minmax(0, 1fr); } .sr-wmap { height: 680px; } }
 
 @media (max-width: 600px) { .sr-table { font-size: 13px; } .sr-table th, .sr-table td { padding: 6px 4px; } .stack thead { display: none; } .stack tr { display: grid; padding-block: 10px; border-bottom: 1px solid var(--color-border-line); } .stack td { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 8px; border: 0; padding: 2px 0; min-width: 0; } .stack td::before { content: attr(data-l); color: var(--color-fg-muted); } }
 </style>
@@ -216,6 +248,36 @@
     <p class="sr-note" id="market-note">Gathered from news websites (CNBC, AP, Longbridge, StockTitan and company-ranking sites) on 1 Dec 2026, so figures are approximate. The sites disagree on company values, so ranges are shown, and places 9 and 10 could not be confirmed. Losers are from a list of US companies worth over $100 billion.</p>
   </section>
 
+  <section class="sr-card" id="value-box">
+    <h2 class="sr-h2">Strong income, low price-to-book</h2>
+    <p class="sr-note">Companies on the world map that pass all four tests: sales growing more than 5%, operating margin above their sector’s middle value, price-to-book below their sector’s middle value, and debt-to-equity under 1.5 (debt test skipped for banks and insurers). Each company is compared with its own sector, because banks are normally cheap on book value and tech companies normally expensive.</p>
+    <div class="sr-vsum" data-draw="vs-sectors" data-source="value_screen"></div>
+    <div class="sr-scroll">
+      <table class="sr-table sr-vtab" data-source="value_screen" data-row-key="ticker">
+        <thead><tr><th data-field="ticker">Company</th><th data-field="sector">Sector</th><th data-field="price_to_book">P/B vs sector</th><th data-field="revenue_growth_pct">Sales growth</th><th data-field="operating_margin_pct">Op. margin</th><th data-field="tests">Tests</th></tr></thead>
+        <tbody data-draw="vs-rows"></tbody>
+      </table>
+    </div>
+    <p class="sr-help">A screen, not a buy signal: a low price-to-book can also mean investors expect trouble. Click a row for details.</p>
+  </section>
+
+  <section class="sr-card" id="world-map">
+    <div class="sr-head">
+      <h2 class="sr-h2">World market map</h2>
+      <div class="sr-toggle sr-wreg" role="group" aria-label="Region">
+        <button type="button" data-wreg="all" aria-pressed="true">All</button>
+        <button type="button" data-wreg="Americas" aria-pressed="false">Americas</button>
+        <button type="button" data-wreg="Asia" aria-pressed="false">Asia-Pacific</button>
+        <button type="button" data-wreg="Europe" aria-pressed="false">Europe</button>
+      </div>
+    </div>
+    <p class="sr-note">Each block is a country, sized by the value of its largest companies and labelled with its main index’s daily move. Each tile is a company, sized by its value and coloured by its daily move: deeper green is a bigger rise, deeper red a bigger fall. Click a tile for its details and the ways to bet on it.</p>
+    <div class="sr-wmap" data-draw="wm-map" data-source="map_markets map_companies"></div>
+    <div class="sr-wdetail" id="wm-detail" data-draw="wm-detail" data-source="map_companies map_markets value_screen sector_products single_stock_funds index_products"></div>
+    <p class="sr-help" data-draw="wm-missing" data-source="map_markets"></p>
+    <p class="sr-help">Data from Tauric. It covers shares listed in the US, so companies outside the US appear through their US listings (ADRs), and only those are shown. Big companies without a US listing (such as Samsung or Tencent) are missing. Company values come from Tauric; for a few foreign listings where one US share stands for several local shares, they can be overstated. Price-to-book for non-US companies is worked out from their latest annual balance sheet, converted to US dollars.</p>
+  </section>
+
   <section class="sr-card" id="crypto">
     <div class="sr-head">
       <h2 class="sr-h2">Crypto: top 20 by value and by trading</h2>
@@ -253,6 +315,17 @@
         <div class="sr-btchart" data-draw="bt-chart" data-source="crypto btc_stats"></div>
       </div>
       <div class="sr-formula" data-draw="bt-formula"></div>
+      <div class="sr-hedge" id="hedge">
+        <h4 class="sr-h3">Hedge calculator: cap your loss on a $1 contract</h4>
+        <div class="sr-hgrid">
+          <label for="hg-side">My bet<select class="dash-select" id="hg-side"><option value="up">BTC ends above the reference</option><option value="down">BTC ends at or below it</option></select></label>
+          <label for="hg-lnow">If I’m wrong I lose (L_now), $<input type="number" id="hg-lnow" min="0" step="10" value="1000" inputmode="decimal"></label>
+          <label for="hg-lmax">Most I accept losing (L_max), $<input type="number" id="hg-lmax" min="0" step="10" value="300" inputmode="decimal"></label>
+          <label for="hg-c">Opposite contract price (c_opp), $<input type="number" id="hg-c" min="0.01" max="0.99" step="0.01" inputmode="decimal"></label>
+        </div>
+        <p class="sr-help">c_opp starts at the model’s fair price for the other side, <b data-draw="hg-fair">—</b> (1 − P of your side). Type your exchange’s real price instead. <button type="button" class="sr-more" id="hg-usefair">Use model price</button></p>
+        <div class="sr-hres" data-draw="hg-result"></div>
+      </div>
       <p class="sr-note">Each day Bitcoin is assumed to go up by u = e<sup>σ</sup> or down by d = 1/u, with chance p of going up. After n days, k up days give the price Sₙ, and adding up the chances of every k that ends above the reference gives P(Up). Bars show each possible ending price; their height is its chance. A teaching model with fixed daily moves, not a forecast: real prices jump, trend and change volatility.</p>
     </div>
     <p class="sr-note" id="crypto-note">Market value is price × coins in circulation. Trading volume is the dollar value bought and sold across exchanges in 24 hours, ranked among the 100 largest coins. Stablecoins (such as USDT and USDC) are pegged to $1 and used for trading, which is why they rank high by volume. Data from CoinGecko; a saved snapshot, so ask Claude to refresh it. Crypto is very volatile: education only, not financial advice.</p>
@@ -711,6 +784,39 @@
     box.appendChild(el('p', null, 'P(Up) = Σ C(n,k) × pᵏ × (1−p)ⁿ⁻ᵏ for k ≥ ' + (m.kStar == null ? '—' : m.kStar) + ' = ' + (m.pUp * 100).toFixed(1) + '%'));
     box.appendChild(el('p', 'sr-help', m.kStar == null ? 'No path ends above the reference.' : 'Bitcoin needs at least ' + m.kStar + ' up days out of ' + m.n + ' to finish above ' + usd0(m.K) + ', with p = ' + m.p.toFixed(2) + '.'));
   });
+  window.hg = window.hg || { c: null };
+  const hgFair = () => { const m = btModel(); if (!m) return null; const side = (document.getElementById('hg-side') || {}).value || 'up'; const f = side === 'up' ? 1 - m.pUp : m.pUp; return Math.min(0.99, Math.max(0.01, Math.round(f * 100) / 100)); };
+  const hgC = () => window.hg.c != null ? window.hg.c : hgFair();
+  const hgNum = (id) => { const e = document.getElementById(id); const v = e ? parseFloat(e.value) : NaN; return isNaN(v) ? null : v; };
+  const hgRedraw = () => { dash.draw('hg-fair'); dash.draw('hg-result'); };
+  const hgSyncC = () => { for (const e of document.querySelectorAll('#hg-c')) { const c = hgC(); e.value = c == null ? '' : c.toFixed(2); } };
+  for (const e of document.querySelectorAll('#hg-lnow, #hg-lmax')) e.addEventListener('input', hgRedraw);
+  for (const e of document.querySelectorAll('#hg-side')) e.addEventListener('change', () => { if (window.hg.c == null) hgSyncC(); hgRedraw(); });
+  for (const e of document.querySelectorAll('#hg-c')) e.addEventListener('input', () => { const v = parseFloat(e.value); window.hg.c = v > 0 && v < 1 ? v : null; hgRedraw(); });
+  for (const e of document.querySelectorAll('#hg-usefair')) e.addEventListener('click', () => { window.hg.c = null; hgSyncC(); hgRedraw(); });
+  dash.onData(() => { if (window.hg.c == null) hgSyncC(); });
+  for (const e of document.querySelectorAll('#bt-days, #bt-p, #bt-sig, #bt-ref, #bt-reset')) e.addEventListener(e.tagName === 'BUTTON' ? 'click' : 'input', () => { if (window.hg.c == null) hgSyncC(); hgRedraw(); });
+  dash.draw('hg-fair', (e) => { const f = hgFair(); e.textContent = f == null ? '—' : '$' + f.toFixed(2); });
+  dash.draw('hg-result', (box) => {
+    box.replaceChildren();
+    const L = hgNum('hg-lnow'), Lm = hgNum('hg-lmax'), c = hgC();
+    if (L == null || Lm == null || c == null) { box.appendChild(el('p', 'sr-empty', 'Enter L_now, L_max and c_opp to see the hedge.')); return; }
+    if (!(c > 0 && c < 1)) { box.appendChild(el('p', 'sr-empty', 'c_opp must be between $0.01 and $0.99.')); return; }
+    const H = Math.max(0, Math.ceil((L - Lm) / (1 - c)));
+    const cost = H * c, worst = L - H * (1 - c);
+    const big = el('p', 'sr-hbig');
+    big.appendChild(document.createTextNode('H = ' + d3.format(',')(H)));
+    box.appendChild(big);
+    box.appendChild(el('p', null, H === 0 ? 'No hedge needed: your possible loss is already within L_max.' : 'Buy ' + d3.format(',')(H) + ' opposite contracts at $' + c.toFixed(2) + ' each.'));
+    box.appendChild(el('p', 'sr-help', 'H = max(0, ceil[(L_now − L_max) / ($1 − c_opp)]) = max(0, ceil[(' + d3.format(',')(L) + ' − ' + d3.format(',')(Lm) + ') / (1 − ' + c.toFixed(2) + ')]) = ' + d3.format(',')(H)));
+    const cards = el('div', 'sr-hcards');
+    const card = (label, value, cls, help) => { const d = el('div'); d.appendChild(el('p', 'sr-lbl', label)); d.appendChild(el('p', 'sr-val ' + (cls || ''), value)); if (help) d.appendChild(el('p', 'sr-help', help)); cards.appendChild(d); };
+    card('Hedge cost', d3.format('$,.2f')(cost), '', 'H × c_opp, paid now');
+    card('If your bet is wrong', '−' + d3.format('$,.2f')(Math.max(0, worst)), 'sr-down', 'L_now − H × ($1 − c_opp)');
+    card('If your bet is right', 'Profit cut by ' + d3.format('$,.2f')(cost), '', 'The hedge contracts expire worthless');
+    box.appendChild(cards);
+    if (H > 0 && cost > L) box.appendChild(el('p', 'sr-help', 'Note: the hedge costs more than the loss it protects against, because the opposite side is expensive. Lowering L_now (a smaller bet) may be cheaper than hedging.'));
+  });
   dash.draw('bt-chart', (box) => {
     const m = btModel();
     box.textContent = '';
@@ -742,6 +848,180 @@
       .on('pointermove', show).on('pointerdown', show).on('pointerleave', () => tip.style('display', 'none'));
   });
   dash.draw('crypto-vol', cryptoList('volume_24h', 'Traded'));
+  // ---- World market map ----
+  window.wmReg = 'all';
+  window.wmSel = null;
+  const wmCompanies = () => { const d = dash.data('map_companies'); return d.status === 'ok' ? d.data : []; };
+  const wmMarkets = () => { const d = dash.data('map_markets'); return d.status === 'ok' ? d.data : []; };
+  const wmOpen = (key) => { window.wmSel = key; dash.draw('wm-map'); dash.draw('wm-detail'); dash.draw('vs-rows'); const e = document.getElementById('wm-detail'); if (e && e.scrollIntoView) e.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+  for (const b of document.querySelectorAll('.sr-wreg button')) b.addEventListener('click', () => {
+    window.wmReg = b.getAttribute('data-wreg');
+    for (const o of document.querySelectorAll('.sr-wreg button')) o.setAttribute('aria-pressed', String(o === b));
+    dash.draw('wm-map');
+  });
+  const FIN = (s) => s === 'Financials';
+  const median = (a) => { const v = a.filter((x) => x != null && !isNaN(x)).sort((x, y) => x - y); if (!v.length) return null; const m = Math.floor(v.length / 2); return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+
+  dash.calc('value_screen', {
+    title: 'Strong income, low price-to-book screen',
+    description: 'Each map company tested against four rules: sales growth above 5%, operating margin above its sector median, price-to-book below its sector median, and debt-to-equity under 1.5 (not applied to financials). Medians are across the map’s companies in the same sector.',
+    inputs: ['map_companies'],
+    fn: (companies) => {
+      const seen = new Set();
+      const rows = companies.filter((r) => !seen.has(r.ticker) && seen.add(r.ticker)).map((r) => ({ ...r, price_to_book: r.price_to_book == null ? null : +r.price_to_book, operating_margin_pct: r.operating_margin_pct == null ? null : +r.operating_margin_pct, revenue_growth_pct: r.revenue_growth_pct == null ? null : +r.revenue_growth_pct, debt_to_equity: r.debt_to_equity == null ? null : +r.debt_to_equity }));
+      const bySector = d3.group(rows, (r) => r.sector);
+      return rows.map((r) => {
+        const peers = bySector.get(r.sector) || [];
+        const pbMed = median(peers.map((x) => x.price_to_book));
+        const omMed = median(peers.map((x) => x.operating_margin_pct));
+        const growth = r.revenue_growth_pct != null && r.revenue_growth_pct > 5;
+        const margin = r.operating_margin_pct != null && omMed != null && r.operating_margin_pct > omMed;
+        const cheap = r.price_to_book != null && pbMed != null && r.price_to_book < pbMed;
+        const debt = FIN(r.sector) ? true : (r.debt_to_equity != null && r.debt_to_equity < 1.5);
+        return { ticker: r.ticker, market: r.market, name: r.name, country: r.country, sector: r.sector, industry: r.industry, price_to_book: r.price_to_book, sector_pb_median: pbMed == null ? null : +pbMed.toFixed(2), revenue_growth_pct: r.revenue_growth_pct, operating_margin_pct: r.operating_margin_pct, sector_om_median: omMed == null ? null : +omMed.toFixed(1), debt_to_equity: r.debt_to_equity, test_growth: growth, test_margin: margin, test_cheap: cheap, test_debt: debt, debt_test_skipped: FIN(r.sector), passes: growth && margin && cheap && debt, discount_pct: cheap ? +((1 - r.price_to_book / pbMed) * 100).toFixed(1) : null, tests: [growth, margin, cheap, debt].filter(Boolean).length };
+      });
+    }
+  });
+  const vsRows = () => { const d = dash.data('value_screen'); return d.status === 'ok' && d.data ? d.data : []; };
+  dash.draw('vs-sectors', (box) => {
+    box.replaceChildren();
+    const rows = vsRows(); if (!rows.length) return;
+    for (const [sector, list] of d3.sort(d3.groups(rows, (r) => r.sector), (g) => -g[1].filter((r) => r.passes).length)) {
+      const s = el('span'); s.appendChild(document.createTextNode(sector + ': ')); s.appendChild(el('b', null, list.filter((r) => r.passes).length + ' of ' + list.length)); box.appendChild(s);
+    }
+  });
+  dash.draw('vs-rows', (tb) => {
+    tb.replaceChildren();
+    const d = dash.data('value_screen');
+    if (d.status === 'error') { const tr = el('tr'); tr.appendChild(el('td', 'sr-empty', 'The screen could not be worked out.')); tb.appendChild(tr); return; }
+    const rows = d3.sort(vsRows().filter((r) => r.passes), (r) => -r.discount_pct);
+    if (!rows.length && d.status === 'ok') { const tr = el('tr'); const td = el('td', 'sr-empty', 'No company passes all four tests today.'); td.colSpan = 6; tr.appendChild(td); tb.appendChild(tr); return; }
+    for (const r of rows) {
+      const tr = el('tr'); tr.setAttribute('data-key', encodeURIComponent(r.ticker)); tr.style.cursor = 'pointer'; tr.setAttribute('aria-selected', String(window.wmSel === r.market + ':' + r.ticker));
+      const c1 = el('td'); c1.appendChild(el('b', null, r.ticker)); c1.appendChild(document.createTextNode(' ' + r.name.replace(/,? (Inc\.?|Corporation|Corp\.?|Ltd\.?|Limited|plc|PLC|N\.V\.|SE|AG|S\.A\.|Co\.,? Ltd\.?)$/, ''))); c1.appendChild(el('small', null, [r.country, r.industry].filter(Boolean).join(', ')));
+      tr.appendChild(c1); tr.appendChild(el('td', null, r.sector));
+      tr.appendChild(el('td', null, r.price_to_book.toFixed(2) + ' vs ' + r.sector_pb_median.toFixed(2)));
+      tr.appendChild(el('td', null, pct(r.revenue_growth_pct)));
+      tr.appendChild(el('td', null, r.operating_margin_pct.toFixed(1) + '%'));
+      tr.appendChild(el('td', null, '✔ ✔ ✔ ' + (r.debt_test_skipped ? '–' : '✔')));
+      tr.onclick = () => wmOpen(r.market + ':' + r.ticker);
+      tb.appendChild(tr);
+    }
+  });
+
+  dash.draw('wm-map', (box) => {
+    const dm = dash.data('map_markets'), dc = dash.data('map_companies');
+    box.textContent = '';
+    if (dm.status === 'error' || dc.status === 'error') { box.textContent = 'The map data could not be loaded.'; return; }
+    if (dm.status !== 'ok' || dc.status !== 'ok') { box.textContent = '—'; return; }
+    const markets = wmMarkets().filter((m) => window.wmReg === 'all' || m.region === window.wmReg);
+    const seen = new Set();
+    const children = markets.map((m) => ({ market: m, children: wmCompanies().filter((c) => c.market === m.id && !(seen.has(c.ticker + c.market) || !seen.add(c.ticker + c.market))).map((c) => ({ c, value: +c.market_cap_usd })) })).filter((m) => m.children.length);
+    const W = box.clientWidth, H = box.clientHeight;
+    const narrow = W < 560;
+    const root = d3.hierarchy({ children }).sum((d) => d.value || 0).sort((a, b) => b.value - a.value);
+    d3.treemap().size([W, H]).paddingOuter(2).paddingTop((d) => d.depth === 1 ? 20 : 0).paddingInner(2).round(true)(root);
+    const svg = d3.select(box).append('svg').attr('role', 'img').attr('aria-label', 'Treemap of ' + children.length + ' stock markets and their largest companies, sized by company value and coloured by daily price change.');
+    const cmax = 3;
+    for (const g of root.children || []) {
+      const m = g.data.market;
+      svg.append('rect').attr('x', g.x0).attr('y', g.y0).attr('width', g.x1 - g.x0).attr('height', g.y1 - g.y0).style('fill', 'var(--color-panel)').style('stroke', 'var(--color-border-line)');
+      const w = g.x1 - g.x0;
+      const ch = m.index_change_pct;
+      const label = m.country + (m.index_level != null ? '  ' + m.index + ' ' + pct(+ch) : '');
+      const tx = svg.append('text').attr('x', g.x0 + 5).attr('y', g.y0 + 14).style('font-size', '12px').style('font-weight', 600).style('fill', 'var(--color-fg)').text(label);
+      let s = label; while (tx.node().getComputedTextLength() > w - 8 && s.length > 3) { s = s.slice(0, -2); tx.text(s + '…'); }
+    }
+    const leaves = svg.append('g').selectAll('g').data(root.leaves()).join('g').attr('transform', (d) => `translate(${d.x0},${d.y0})`).style('cursor', 'pointer');
+    leaves.append('rect').attr('width', (d) => Math.max(0, d.x1 - d.x0)).attr('height', (d) => Math.max(0, d.y1 - d.y0))
+      .style('fill', (d) => (d.data.c.change_pct || 0) >= 0 ? 'var(--color-ok)' : 'var(--color-bad)')
+      .style('fill-opacity', (d) => 0.18 + 0.72 * Math.min(1, Math.abs(+d.data.c.change_pct || 0) / cmax))
+      .style('stroke', (d) => d.data.c.market + ':' + d.data.c.ticker === window.wmSel ? 'var(--color-fg)' : 'none').style('stroke-width', 2);
+    leaves.each(function (d) {
+      const w = d.x1 - d.x0, h = d.y1 - d.y0; if (w < 34 || h < 18) return;
+      const g = d3.select(this);
+      const big = w > 70 && h > 40;
+      g.append('text').attr('x', 4).attr('y', big ? 16 : 13).style('font-size', big ? '13px' : '11px').style('font-weight', 600).style('fill', 'var(--color-fg)').text(d.data.c.ticker);
+      if (h > 30 && w > 46) g.append('text').attr('x', 4).attr('y', big ? 32 : 26).style('font-size', '11px').style('fill', 'var(--color-fg)').text(pct(+d.data.c.change_pct));
+    });
+    const tip = d3.select(box).append('div').attr('class', 'sr-tip').style('display', 'none');
+    leaves.on('pointermove', (ev, d) => {
+      const c = d.data.c; const [px, py] = d3.pointer(ev, box);
+      tip.style('display', null).html(''); tip.append('strong').text(c.name + ' (' + c.ticker + ')');
+      const dl = tip.append('dl'); const add = (k, v) => { dl.append('dt').text(k); dl.append('dd').text(v); };
+      add('Country', c.country); add('Sector', c.sector || '—'); add('Value', big(+c.market_cap_usd)); add('Price', usd(+c.price)); add('Day', pct(+c.change_pct)); add('Price/book', c.price_to_book == null ? 'n/a' : (+c.price_to_book).toFixed(2));
+      const tw = tip.node().offsetWidth, th = tip.node().offsetHeight;
+      tip.style('left', Math.max(0, px + 14 + tw > W ? px - 14 - tw : px + 14) + 'px').style('top', Math.max(0, Math.min(H - th, py + 10)) + 'px');
+    }).on('pointerleave', () => tip.style('display', 'none')).on('click', (ev, d) => wmOpen(d.data.c.market + ':' + d.data.c.ticker));
+  });
+
+  dash.draw('wm-missing', (e) => {
+    const ms = wmMarkets(); if (!ms.length) { e.textContent = ''; return; }
+    const noIdx = ms.filter((m) => m.index_level == null).map((m) => m.index + ' (' + m.country + ')');
+    const noCo = ms.filter((m) => !m.companies).map((m) => m.country);
+    const parts = [];
+    if (noIdx.length) parts.push('No index level in the data for ' + noIdx.join(', ') + '.');
+    if (noCo.length) parts.push('No US-listed companies for ' + noCo.join(', ') + ', so ' + (noCo.length > 1 ? 'they are' : 'it is') + ' not on the map.');
+    e.textContent = parts.join(' ');
+  });
+
+  const SECTOR_MAP = { 'Information Technology': 'Technology', 'Communication Services': 'Communication services', 'Consumer Discretionary': 'Consumer discretionary (retail, cars)', 'Consumer Staples': 'Consumer staples (food, household goods)', 'Financials': 'Financials (banks, insurance)', 'Energy': 'Energy (oil and gas)', 'Health Care': 'Health care', 'Industrials': 'Industrials', 'Materials': 'Materials and mining', 'Utilities': 'Utilities', 'Real Estate': 'Real estate' };
+  dash.draw('wm-detail', (box) => {
+    box.replaceChildren();
+    const c = wmCompanies().find((x) => x.market + ':' + x.ticker === window.wmSel);
+    if (!c) return;
+    const m = wmMarkets().find((x) => x.id === c.market) || {};
+    const v = vsRows().find((x) => x.ticker === c.ticker);
+    const head = el('div', 'sr-head');
+    head.appendChild(el('h3', null, c.name + ' (' + c.ticker + ')'));
+    const close = el('button', 'sr-more', 'Close'); close.type = 'button'; close.onclick = () => { window.wmSel = null; dash.draw('wm-detail'); dash.draw('wm-map'); dash.draw('vs-rows'); };
+    head.appendChild(close); box.appendChild(head);
+    box.appendChild(el('p', 'sr-meta', [c.country, c.sector, c.industry].filter(Boolean).join(', ') + (c.via_adr ? '. Shown through its US listing (' + c.ticker + ').' : '.')));
+    const facts = el('div', 'sr-facts');
+    const f = (label, value, field, help) => { const d = el('div', 'sr-fact'); d.appendChild(el('p', 'sr-lbl', label)); const p = el('p', 'sr-val'); const s = el('span', null, value); if (field) { s.setAttribute('data-source', 'map_companies'); s.setAttribute('data-field', field); s.setAttribute('data-where', 'ticker=' + encodeURIComponent(c.ticker)); } p.appendChild(s); d.appendChild(p); if (help) d.appendChild(el('p', 'sr-help', help)); facts.appendChild(d); };
+    f('Price (US listing)', usd(+c.price), 'price', pct(+c.change_pct) + ' on the day');
+    f('Company value', big(+c.market_cap_usd), 'market_cap_usd');
+    f('Book value per share', c.book_value_per_share == null ? 'n/a' : usd(+c.book_value_per_share), 'book_value_per_share', 'Net assets per US share');
+    f('Price-to-book', c.price_to_book == null ? 'n/a' : (+c.price_to_book).toFixed(2) + '×', 'price_to_book', v && v.sector_pb_median != null ? 'Sector middle: ' + v.sector_pb_median.toFixed(2) + '×' : null);
+    f('Sales growth', pct(c.revenue_growth_pct), 'revenue_growth_pct', 'vs a year earlier');
+    f('Operating margin', c.operating_margin_pct == null ? '—' : (+c.operating_margin_pct).toFixed(1) + '%', 'operating_margin_pct', v && v.sector_om_median != null ? 'Sector middle: ' + v.sector_om_median.toFixed(1) + '%' : null);
+    f('Return on equity', c.roe_pct == null ? '—' : (+c.roe_pct).toFixed(1) + '%', 'roe_pct');
+    f('Debt-to-equity', c.debt_to_equity == null ? '—' : (+c.debt_to_equity).toFixed(2), 'debt_to_equity');
+    box.appendChild(facts);
+    const sig = el('div', 'sr-sig');
+    const chip = (ok, text) => { if (ok == null) return; sig.appendChild(el('span', ok ? 'ok' : 'bad', (ok ? '✔ ' : '✖ ') + text)); };
+    const g = c.revenue_growth_pct, om = c.operating_margin_pct, de = c.debt_to_equity, roe = c.roe_pct, eg = c.earnings_growth_pct;
+    if (g != null) chip(g > 5 ? true : g < 0 ? false : null, g > 5 ? 'Sales growing fast' : 'Sales shrinking');
+    if (v && om != null && v.sector_om_median != null) chip(om > v.sector_om_median, om > v.sector_om_median ? 'Margin above its sector' : 'Margin below its sector');
+    if (eg != null) chip(eg > 0, eg > 0 ? 'Profits growing' : 'Profits falling');
+    if (roe != null) chip(roe >= 15 ? true : roe < 5 ? false : null, roe >= 15 ? 'High return on equity' : 'Low return on equity');
+    if (de != null && c.sector !== 'Financials') chip(de < 1 ? true : de > 2 ? false : null, de < 1 ? 'Low debt' : 'Heavy debt');
+    if (v && c.price_to_book != null && v.sector_pb_median != null && +c.price_to_book !== v.sector_pb_median) chip(v.test_cheap, v.test_cheap ? 'Cheap on book value for its sector' : 'Expensive on book value for its sector');
+    const sigWrap = el('div'); sigWrap.appendChild(el('p', 'sr-lbl', 'Strong and weak signals')); sigWrap.appendChild(sig.childNodes.length ? sig : el('p', 'sr-help', 'Not enough data for signals.'));
+    sigWrap.appendChild(el('p', 'sr-help', 'Income streams (sales by business line) are coming in a later refresh.'));
+    box.appendChild(sigWrap);
+    const cols = el('div', 'sr-wcols');
+    const list = (title, items) => { const d = el('div'); d.appendChild(el('p', 'sr-lbl', title)); const ul = el('ul', 'sr-plist'); for (const [dir, label, text] of items) { const li = el('li'); li.appendChild(el('b', dir, label)); li.appendChild(el('span', null, text)); ul.appendChild(li); } d.appendChild(ul); cols.appendChild(d); };
+    const ss = (dash.data('single_stock_funds').data || []).find((x) => x.ticker === c.ticker);
+    const stockItems = [['up', 'Bet up', 'Buy ' + c.ticker + ' shares' + (c.via_adr ? ' (US listing) or the local shares in ' + c.country : '') + '.'], ['down', 'Bet down', 'Short-sell ' + c.ticker + ' through a margin account, or buy put options on it.'], ['up', 'Options', 'Call options (bet up) and put options (bet down) on ' + c.ticker + ', if your broker lists them.']];
+    if (ss) stockItems.push(['', '2× / −1×', 'Single-stock funds: ' + ss.funds + ' (check they still trade).']);
+    if (c.country === 'Thailand') stockItems.push(['', 'TFEX', 'Single-stock futures on TFEX, both ways.']);
+    stockItems.push(['', 'CFDs', 'Most CFD brokers outside the US offer ' + c.name.split(' ')[0] + ' both ways.']);
+    list('How to bet on this stock', stockItems);
+    const sp = dash.data('sector_products').data || [];
+    const secName = SECTOR_MAP[c.sector];
+    const sec = sp.find((x) => x.sector === secName);
+    const semi = /semiconductor/i.test(c.industry || '') ? sp.find((x) => x.sector === 'Semiconductors') : null;
+    const ind = [];
+    for (const s of [semi, sec].filter(Boolean)) { ind.push(['up', 'Up', s.sector + ': ' + s.long]); ind.push(['down', 'Down', s.short]); }
+    if (!ind.length) ind.push(['', '—', 'No common sector fund for ' + (c.sector || 'this sector') + '.']);
+    const ip = (dash.data('index_products').data || []).filter((x) => x.index === m.products_index);
+    if (ip.length) { ind.push(['up', m.products_index, ip.filter((x) => x.side === 'up').map((x) => x.ticker + ' ' + x.mult).join(', ')]); ind.push(['down', 'Against it', ip.filter((x) => x.side === 'down').map((x) => x.ticker + (x.mult && x.mult !== 'option' && x.mult !== 'futures' ? ' ' + x.mult : '')).join(', ')]); }
+    list('How to bet on its industry and market', ind);
+    box.appendChild(cols);
+    box.appendChild(el('p', 'sr-help', 'Products are a reference list from Claude’s knowledge: check each one with your broker. Education only, not financial advice.'));
+  });
+
   dash.draw('gainers', moverList('gainer'));
   dash.draw('losers', moverList('loser'));
 

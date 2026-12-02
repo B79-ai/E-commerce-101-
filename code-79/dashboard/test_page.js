@@ -2,7 +2,7 @@ const { chromium } = require('playwright'); const fs=require('fs'); const S=proc
 (async()=>{
 const csv=fs.readFileSync(S+'/stocks/prices.csv','utf8').trim().split('\n');const cols=csv[0].split(',');
 const prices=csv.slice(1).map(l=>Object.fromEntries(l.split(',').map((v,i)=>[cols[i],v])));
-const src={btc_history:JSON.parse(fs.readFileSync(S+'/crypto/btc_history.json')),crypto:JSON.parse(fs.readFileSync(S+'/crypto/crypto.json')),index_products:JSON.parse(fs.readFileSync(S+'/stocks/index_products.json')),indices:JSON.parse(fs.readFileSync(S+'/stocks/indices.json')),instruments:JSON.parse(fs.readFileSync(S+'/stocks/instruments.json')),market:JSON.parse(fs.readFileSync(S+'/stocks/market.json')),top_companies:JSON.parse(fs.readFileSync(S+'/stocks/top_companies.json')),movers:JSON.parse(fs.readFileSync(S+'/stocks/movers.json')),stocks:JSON.parse(fs.readFileSync(S+'/stocks/stocks.json')),news:JSON.parse(fs.readFileSync(S+'/stocks/news.json')),prices};
+const src={map_markets:JSON.parse(fs.readFileSync(S+'/map/map_markets.json')),map_companies:JSON.parse(fs.readFileSync(S+'/map/map_companies.json')),sector_products:JSON.parse(fs.readFileSync(S+'/map/sector_products.json')),single_stock_funds:JSON.parse(fs.readFileSync(S+'/map/single_stock_funds.json')),btc_history:JSON.parse(fs.readFileSync(S+'/crypto/btc_history.json')),crypto:JSON.parse(fs.readFileSync(S+'/crypto/crypto.json')),index_products:JSON.parse(fs.readFileSync(S+'/stocks/index_products.json')),indices:JSON.parse(fs.readFileSync(S+'/stocks/indices.json')),instruments:JSON.parse(fs.readFileSync(S+'/stocks/instruments.json')),market:JSON.parse(fs.readFileSync(S+'/stocks/market.json')),top_companies:JSON.parse(fs.readFileSync(S+'/stocks/top_companies.json')),movers:JSON.parse(fs.readFileSync(S+'/stocks/movers.json')),stocks:JSON.parse(fs.readFileSync(S+'/stocks/stocks.json')),news:JSON.parse(fs.readFileSync(S+'/stocks/news.json')),prices};
 const html=fs.readFileSync(S+'/stocks/index.html','utf8');
 const d3=fs.readFileSync(S+'/harness/node_modules/d3/dist/d3.min.js','utf8');
 const shim=`window.dash=(()=>{const src=${JSON.stringify(src)};const calcs={},draws={};
@@ -15,8 +15,8 @@ p.on('console',m=>console.log(w,m.type(),m.text()));p.on('pageerror',e=>console.
 await p.setContent('<html><body style="margin:0;font:14px sans-serif;padding:16px;'+css+'"><div id="dash-root">'+html.replace(/<script>[\s\S]*<\/script>/,'')+'</div></body></html>');
 await p.addScriptTag({content:d3});await p.addScriptTag({content:shim});
 await p.addScriptTag({content:html.match(/<script>([\s\S]*)<\/script>/)[1]});
-await p.evaluate(()=>dash.run()); if(w===800){await p.click('[data-reg=Asia]');}
+await p.evaluate(()=>dash.run()); if(w===800){await p.click('[data-reg=Asia]');} await p.evaluate(()=>{window.srPick&&0;}); await p.evaluate(()=>{window.wmSel='gb:HSBC';dash.draw('wm-detail');dash.draw('wm-map');});
 
 console.log(w,'scrollW',await p.evaluate(()=>document.documentElement.scrollWidth));
-await p.screenshot({path:S+'/harness/st'+w+'.png',fullPage:true});await (await p.$('#btc-tree')).screenshot({path:S+'/harness/wi'+w+'.png'});}
+await p.screenshot({path:S+'/harness/st'+w+'.png',fullPage:true});await (await p.$('#world-map')).screenshot({path:S+'/harness/wi'+w+'.png'});await (await p.$('#value-box')).screenshot({path:S+'/harness/vb'+w+'.png'});}
 await b.close();})();

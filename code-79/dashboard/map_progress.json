@@ -1,12 +1,28 @@
 {
-  "updated": "2026-12-02T00:15:00Z",
-  "markets_loaded": [],
-  "next_markets": ["S&P 500", "Nikkei 225", "KOSPI 200", "SET50", "Hang Seng", "TAIEX", "Nifty 50", "Euro Stoxx 50", "FTSE 100", "CSI 300", "DAX", "CAC 40", "S&P/TSX 60", "S&P/ASX 200", "SMI", "Ibovespa"],
-  "details_done": [],
-  "correlation_built": false,
-  "page_section_built": false,
-  "notes": [
-    "2 Dec: a 3-market run hit Tauric's 60 requests/minute limit, retried, and used up the whole day's credits before returning anything. Ask for ONE market per run, and tell the agent the data service allows 60 requests per minute.",
-    "Prompt template: dashboard/map_prompt.txt (replace MARKETS)."
-  ]
+ "updated": "2026-12-02T07:00:00Z",
+ "markets_loaded": [
+  "United States",
+  "Canada",
+  "Japan",
+  "South Korea",
+  "Hong Kong",
+  "China (mainland)",
+  "Taiwan",
+  "India",
+  "Australia",
+  "Netherlands",
+  "Germany",
+  "France",
+  "United Kingdom"
+ ],
+ "next_markets": [],
+ "details_done": [],
+ "correlation_built": false,
+ "page_section_built": true,
+ "notes": [
+  "2 Dec: the map and the value box are built from Tauric's DATA API directly with dashboard/fetch_world_map.py (no AI credits, about 4 minutes). Re-run it daily and upload map_markets.json and map_companies.json.",
+  "Tauric covers US-listed shares only (ADRs for foreign companies) and index levels for 16 markets; no Thailand (SET50) or Taiwan (TAIEX) index, no OTC ADRs, no Samsung/Tencent.",
+  "Still missing: revenue segments (income streams) per company; needs TradingAgents (AI credits) or filings via the data API.",
+  "Never ask TradingAgents for several markets in one run: it hit 60 requests/minute and burned a day's AI credits on 2 Dec."
+ ]
 }
