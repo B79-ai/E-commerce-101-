@@ -1,0 +1,68 @@
+<title>QuantStats Reports</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a reference shelf of risk reports
+   IDEA a fund factsheet rack: one card per ticker, key risk numbers, then the full report
+   PICTURE a Sharpe-ranked strip of cards, each with a drawdown bar
+   COLOUR deep green band on top, white below, lime highlight, coral for losses
+   TYPE Inter Tight + Inter
+   LAYOUT title band with the finding; cards in a 3-up grid on laptop, 1-up on phone */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1513);--ink:light-dark(#0d1f1b,#e6efec);--muted:light-dark(#53645f,#9fb1ab);--line:light-dark(#dfe6e3,#25322e);--band:#00463c;--lime:#e6f5c8;--coral:light-dark(#d9452f,#ff7a63);--ok:light-dark(#1d7a4e,#6fd19d);--card:light-dark(#ffffff,#141c19)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.top{background:var(--band);color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 2.5rem)}
+.top h1{font:700 clamp(32px,5vw,48px)/1.05 "Inter Tight",Inter,sans-serif;letter-spacing:-.02em;margin:0 0 10px}
+.top p{margin:0;max-width:68ch;color:#cfe3dc}
+.top b{color:var(--lime);font-weight:600}
+.wrap{max-width:1240px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px}
+.card{display:grid;gap:10px;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:inherit;text-decoration:none}
+.card:hover,.card:focus-visible{border-color:var(--ink)}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.head b{font:700 22px/1.1 "Inter Tight",Inter,sans-serif}
+.head span{font-size:13px;color:var(--muted);text-align:right}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.figs p{margin:0;font-size:13px;color:var(--muted)}
+.figs strong{display:block;font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dd{height:6px;border-radius:3px;background:var(--line);position:relative}
+.dd i{position:absolute;right:0;top:0;bottom:0;border-radius:3px;background:var(--coral)}
+.foot{font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.go{color:var(--ink);font-weight:600;white-space:nowrap}
+.note{font-size:13px;color:var(--muted);max-width:80ch;margin-top:20px}
+</style>
+<header class="band top"><div class="wrap">
+<h1>QuantStats Reports</h1>
+<p id="lede"></p>
+</div></header>
+<main class="band"><div class="wrap">
+<div class="grid" id="grid"></div>
+<p class="note">Each report is a full QuantStats tearsheet for the ticker against SPY: returns, drawdowns, rolling Sharpe and volatility, monthly returns and more than 50 metrics. Daily closing prices from Tauric, adjusted for splits and dividends, about three years to the date shown (shorter for newer listings). Risk-free rate 0%. Built with QuantStats; rolling beta and volatility on the Stock Research page come from gs-quant. Not investment advice.</p>
+</div></main>
+<script>
+{
+const DATA = __DATA__;
+const END = "__END__";
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = (v) => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + '%';
+const stocks = DATA.filter((r) => !['SPY','QQQ','SOXX'].includes(r.ticker));
+const spy = DATA.find((r) => r.ticker === 'SPY');
+const beat = stocks.filter((r) => spy && r.sharpe > spy.sharpe).length;
+document.getElementById('lede').innerHTML = 'To ' + esc(END) + ', <b>' + beat + ' of ' + stocks.length + '</b> AI names earned more per unit of risk than SPY (Sharpe above ' + esc(spy ? spy.sharpe.toFixed(2) : '—') + '). Cards are sorted by Sharpe; click one for its full report.';
+const worst = Math.min(...DATA.map((r) => r.max_drawdown_pct || 0));
+document.getElementById('grid').innerHTML = DATA.map((r) => `
+<a class="card" href="tearsheets/${encodeURIComponent(r.ticker)}.html">
+  <div class="head"><b>${esc(r.ticker)}</b><span>${esc(r.name)}<br>${esc(r.group)}</span></div>
+  <div class="figs">
+    <p>Yearly growth<strong>${pct(r.cagr_pct)}</strong></p>
+    <p>Sharpe<strong>${r.sharpe == null ? '—' : r.sharpe.toFixed(2)}</strong></p>
+    <p>Beta to SPY<strong>${r.beta == null ? '—' : r.beta.toFixed(2)}</strong></p>
+  </div>
+  <div><div class="foot"><span>Max drawdown ${pct(r.max_drawdown_pct)}</span><span>Volatility ${r.volatility_pct == null ? '—' : r.volatility_pct.toFixed(0) + '%'}</span></div>
+  <div class="dd"><i style="width:${Math.min(100, Math.abs(r.max_drawdown_pct || 0) / Math.abs(worst) * 100).toFixed(1)}%"></i></div></div>
+  <div class="foot"><span>From ${esc(r.start)}</span><span class="go">Full report →</span></div>
+</a>`).join('');
+}
+</script>

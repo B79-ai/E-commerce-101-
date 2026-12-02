@@ -1,7 +1,8 @@
 """Fetch a year of daily prices for AI stocks and the indexes from Tauric's data API (no AI credits).
 
-Usage: python3 -I code-79/dashboard/fetch_ai_names.py OUT_DIR
-Writes OUT_DIR/ai_meta.json (one row per ticker), OUT_DIR/ai_bars.csv (ticker,date,close,volume)
+Usage: python3 -I code-79/dashboard/fetch_ai_names.py OUT_DIR [YEARS]
+Writes OUT_DIR/ai_meta.json (one row per ticker), OUT_DIR/ai_bars.csv (ticker,date,close,volume; YEARS of
+history, default 3, fetched in the API's 366-day windows)
 and OUT_DIR/us_breadth.json (US index moves and sector breadth for the latest session).
 """
 import csv, datetime, json, os, sys, time, urllib.error, urllib.parse, urllib.request
@@ -41,22 +42,40 @@ def get(path, **params):
 
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
-end = datetime.date.today()
-start = end - datetime.timedelta(days=365)
+YEARS = int(sys.argv[2]) if len(sys.argv) > 2 else 3
+today = datetime.date.today()
+
+
+def history(t):
+    """Daily bars for the last YEARS years, oldest first, fetched one 365-day window at a time."""
+    bars, end = {}, today
+    for _ in range(YEARS):
+        start = end - datetime.timedelta(days=365)
+        h = get('/v1/securities/%s/history' % t, interval='1d', start=start.isoformat(), end=end.isoformat())
+        rows = (h or {}).get('data', [])
+        for b in rows:
+            bars[b['date']] = b
+        if not rows:
+            break  # listed more recently than this window
+        end = start - datetime.timedelta(days=1)
+    return [bars[d] for d in sorted(bars)] or None
+
+
 meta, bars = [], []
 for t, group, label in NAMES:
     q = get('/v1/securities/%s/quote' % t)
     p = get('/v1/securities/%s/profile' % t) or {}
-    h = get('/v1/securities/%s/history' % t, interval='1d', start=start.isoformat(), end=end.isoformat())
+    h = history(t)
     if not q or not h:
         print('skip', t)
         continue
-    rows = [b for b in h.get('data', []) if b.get('close')]
+    rows = [b for b in h if b.get('close')]
     for b in rows:
         bars.append([t, b['date'], b['close'], b.get('volume') or 0])
     name = (q.get('instrument') or {}).get('name') or t
     meta.append(dict(ticker=t, name=label or name, group=group, country=p.get('country') or ('United States' if group == 'Index fund' else None),
-                     market_cap_usd=p.get('market_cap'), last_date=rows[-1]['date'] if rows else None))
+                     market_cap_usd=p.get('market_cap'), first_date=rows[0]['date'] if rows else None,
+                     last_date=rows[-1]['date'] if rows else None))
     print(t, len(rows), 'days', flush=True)
 idx = get('/v1/markets/equity/indices') or {}
 summ = get('/v1/markets/equity/summary') or {}

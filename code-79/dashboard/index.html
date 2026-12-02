@@ -188,6 +188,23 @@
 .sr-brcards .sr-hbig { font-size: 26px; }
 @media (max-width: 900px) { .sr-aigrid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) { .sr-wbr { grid-template-columns: 6.5em minmax(0, 1fr) 3.8em; gap: 16px; } }
+.sr-rkbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 6px 0 12px; }
+.sr-rkbar label { display: inline-flex; align-items: center; gap: 8px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.sr-rkbar select { font-size: 16px; min-width: 9em; }
+.sr-rkbar a.sr-more { text-decoration: none; display: inline-flex; align-items: center; }
+.sr-rkfigs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: var(--cds-gap-sm); }
+.sr-rkfigs div { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 8px 10px; }
+.sr-rkfigs p { margin: 0; }
+.sr-rkchart { position: relative; height: 260px; }
+.sr-rkshort { height: 170px; }
+.sr-rkchart svg { display: block; width: 100%; height: 100%; }
+.sr-rkchart .tick text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); }
+.sr-rkchart .tick line { stroke: var(--cds-chart-grid); }
+.sr-rkchart .domain { display: none; }
+.sr-rkb { color: var(--color-fg); }
+.sr-rkv { color: var(--cds-chart-reference); }
+.sr-heat tr[aria-selected="true"] td { font-weight: var(--cds-font-weight-medium); }
+.sr-heat tr[aria-selected="true"] td:first-child { box-shadow: inset 3px 0 0 var(--color-fg); }
 .sr-tag { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--color-border-line); color: var(--color-fg-muted); margin-left: 4px; }
 .sr-ixgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--cds-gap-md); margin-top: var(--cds-gap-md); }
 .sr-ix { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-md, 12px); display: grid; gap: 8px; align-content: start; min-width: 0; }
@@ -314,6 +331,40 @@
       </div>
     </div>
     <p class="sr-help">Data from Tauric: daily closing prices adjusted for splits and dividends, US listings only (TSMC, ASML, SAP and Alibaba through their US shares). SOXX stands in for a semiconductor fund. Big AI names without a US listing, such as SK Hynix, Samsung, SoftBank and Tokyo Electron, are not included. Not investment advice.</p>
+  </section>
+
+  <section class="sr-card sr-ai" id="risk">
+    <p class="sr-lbl">Risk and performance, about three years to <span data-draw="rk-date">—</span></p>
+    <h2 class="sr-aihead" data-draw="rk-headline" data-source="risk_metrics">—</h2>
+    <div class="sr-rkbar">
+      <label for="rk-pick">Ticker <select class="dash-select" id="rk-pick" data-draw="rk-pick" data-source="risk_metrics" aria-label="Ticker"></select></label>
+      <a class="sr-more" id="rk-report" href="https://claude.ai/artifact/FxXDZ7yUX167RU9uFTEpGv">Open the full QuantStats reports</a>
+    </div>
+    <div class="sr-rkfigs" data-draw="rk-figs" data-source="risk_metrics"></div>
+    <div class="sr-aigrid">
+      <div>
+        <div class="sr-head"><h3 class="sr-h3">Growth of $1 vs SPY</h3><span class="sr-help">From the first common day</span></div>
+        <div class="sr-rkchart" data-draw="rk-growth" data-source="ai_bars"></div>
+        <div class="sr-head"><h3 class="sr-h3">Drawdown: how far below its last peak</h3></div>
+        <div class="sr-rkchart sr-rkshort" data-draw="rk-dd" data-source="ai_bars"></div>
+      </div>
+      <div>
+        <div class="sr-head"><h3 class="sr-h3">Rolling 3-month risk vs SPY</h3><span class="sr-help">gs-quant</span></div>
+        <div class="sr-rkchart" data-draw="rk-roll" data-source="risk_rolling"></div>
+        <div class="sr-legend" id="rk-legend"><span class="sr-rkb">Beta (right scale)</span><span class="sr-rkv">Volatility, yearly % (left scale)</span></div>
+        <p class="sr-help">Beta 2 means the stock has tended to move about twice as much as SPY. Volatility is how widely daily moves swing, scaled to a year.</p>
+      </div>
+    </div>
+    <div class="sr-head"><h3 class="sr-h3">All tickers</h3><span class="sr-help">QuantStats metrics vs SPY; last three columns from gs-quant. Click a row to chart it.</span></div>
+    <div class="sr-scroll">
+      <table class="sr-table sr-heat" data-source="risk_metrics" data-row-key="ticker">
+        <thead><tr><th data-field="ticker">Ticker</th><th data-field="cagr_pct">Yearly growth</th><th data-field="volatility_pct">Volatility</th><th data-field="sharpe">Sharpe</th><th data-field="sortino">Sortino</th><th data-field="max_drawdown_pct">Max drawdown</th><th data-field="calmar">Calmar</th><th data-field="var_95_pct">Bad day (VaR 95%)</th><th data-field="beta">Beta</th><th data-field="alpha_pct">Alpha</th><th data-field="vol_3m_pct">3-mo vol</th><th data-field="beta_3m">3-mo beta</th><th data-field="corr_3m">3-mo corr.</th></tr></thead>
+        <tbody data-draw="rk-table"></tbody>
+      </table>
+    </div>
+    <details class="sr-help"><summary>What these measures mean</summary>
+      <p><b>Yearly growth (CAGR)</b>: the steady yearly rate that gives the same total return. <b>Volatility</b>: how much daily returns swing, scaled to a year. <b>Sharpe</b>: return per unit of volatility; above 1 is good, SPY is the yardstick. <b>Sortino</b>: like Sharpe but counts only falls. <b>Max drawdown</b>: the worst drop from a peak. <b>Calmar</b>: yearly growth ÷ max drawdown. <b>VaR 95%</b>: a daily loss you would expect to beat on about 19 days in 20. <b>Beta</b> and <b>alpha</b>: how much the stock moves with SPY, and the yearly return left over after that. Risk-free rate 0%; past results do not predict future ones.</p>
+    </details>
   </section>
 
   <section class="sr-card" id="value-box">
@@ -920,12 +971,12 @@
   const GROUP_COLOR = { 'Index fund': '#3b5b8c', 'AI chips': '#2e8f73', 'Memory': '#7a4fa0', 'Neocloud': '#c98a1c', 'Software': '#b4563c', 'Platforms': '#5a6f2e' };
   dash.calc('ai_metrics', {
     title: 'AI names: returns, distance from high, volume',
-    description: 'From daily closes: last day, 5 sessions, 21 sessions (1 month), since the last close of 2025, change from the highest close in the past year, rise from the lowest close since that high, share of the fall won back, and dollar volume (close × shares) vs the average of the 20 sessions before.',
+    description: 'From the last 252 daily closes (one year): last day, 5 sessions, 21 sessions (1 month), since the last close of 2025, change from the highest close in the past year, rise from the lowest close since that high, share of the fall won back, and dollar volume (close × shares) vs the average of the 20 sessions before.',
     inputs: ['ai_bars', 'ai_meta'],
     fn: (bars, meta) => {
       const by = d3.group(bars, (b) => b.ticker);
       return meta.map((m) => {
-        const b = (by.get(m.ticker) || []).map((x) => ({ date: x.date, close: +x.close, dv: +x.close * +x.volume })).sort((a, z) => d3.ascending(a.date, z.date));
+        const b = (by.get(m.ticker) || []).map((x) => ({ date: x.date, close: +x.close, dv: +x.close * +x.volume })).sort((a, z) => d3.ascending(a.date, z.date)).slice(-252);
         const n = b.length; if (n < 30) return null;
         const c = (i) => b[n - 1 - i].close;
         const hi = d3.maxIndex(b, (x) => x.close);
@@ -1049,6 +1100,100 @@
       .text((d) => d.ticker).each(function (d) { const px = x(d.ytd_pct), py = y(d.m1_pct); let dy = 0; for (let k = 0; k < 6 && placed.some((p) => Math.abs(p[0] - px) < 40 && Math.abs(p[1] - (py + dy)) < 12); k++) dy += 12; placed.push([px, py + dy]); d3.select(this).attr('y', dy); if (px > W - 60) d3.select(this).attr('x', -9).attr('text-anchor', 'end'); });
     const tip = d3.select(box).append('div').attr('class', 'sr-tip').style('display', 'none');
     g.style('cursor', 'default').on('pointermove', (ev, d) => { const [px, py] = d3.pointer(ev, box); tip.style('display', null).html(''); tip.append('strong').text(d.ticker + ' ' + d.name); const dl = tip.append('dl'); const add = (k, v) => { dl.append('dt').text(k); dl.append('dd').text(v); }; add('2026', pct(d.ytd_pct)); add('1 month', pct(d.m1_pct)); add('From high', pct(d.from_high_pct)); add('Group', d.group); const tw = tip.node().offsetWidth; tip.style('left', Math.max(0, px + 12 + tw > W ? px - 12 - tw : px + 12) + 'px').style('top', Math.max(0, py - 20) + 'px'); }).on('pointerleave', () => tip.style('display', 'none'));
+  });
+
+  // ---- Risk and performance (QuantStats + gs-quant) ----
+  window.rkSel = window.rkSel || 'NVDA';
+  const rkRows = () => { const d = dash.data('risk_metrics'); return d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
+  const rkMark = (e, f, tk) => { e.setAttribute('data-source', 'risk_metrics'); e.setAttribute('data-field', f); e.setAttribute('data-where', 'ticker=' + encodeURIComponent(tk)); return e; };
+  const rkPick = (tk) => { window.rkSel = tk; for (const n of ['rk-pick', 'rk-figs', 'rk-growth', 'rk-dd', 'rk-roll', 'rk-table']) dash.draw(n); };
+  const num2 = (v, dp = 2) => v == null || isNaN(v) ? '—' : (+v).toFixed(dp);
+  dash.draw('rk-date', (e) => { const r = rkRows(); e.textContent = r.length ? fmtDay(parseDay(d3.max(r, (x) => x.end))) : '—'; });
+  dash.draw('rk-headline', (h) => {
+    const r = rkRows(); h.replaceChildren(); if (!r.length) { h.textContent = '—'; return; }
+    const spy = r.find((x) => x.ticker === 'SPY'); const names = r.filter((x) => !['SPY', 'QQQ', 'SOXX'].includes(x.ticker));
+    const beat = names.filter((x) => spy && x.sharpe > spy.sharpe).length;
+    const calm = d3.least(names, (x) => x.volatility_pct), wild = d3.greatest(names, (x) => x.volatility_pct);
+    h.append(beat + ' of ' + names.length + ' AI names earned more per unit of risk than SPY (Sharpe above ', rkMark(el('span', null, num2(spy && spy.sharpe)), 'sharpe', 'SPY'), '). Calmest: ' + calm.ticker + ' at ', rkMark(el('span', null, calm.volatility_pct.toFixed(0) + '%'), 'volatility_pct', calm.ticker), ' volatility; wildest: ' + wild.ticker + ' at ', rkMark(el('span', 'sr-down', wild.volatility_pct.toFixed(0) + '%'), 'volatility_pct', wild.ticker), '.');
+  });
+  dash.draw('rk-pick', (sel) => {
+    const r = rkRows(); sel.replaceChildren(...r.map((x) => new Option(x.ticker, x.ticker)));
+    if (r.length && !r.some((x) => x.ticker === window.rkSel)) window.rkSel = r[0].ticker;
+    sel.value = window.rkSel; sel.onchange = () => rkPick(sel.value);
+  });
+  dash.draw('rk-figs', (box) => {
+    box.replaceChildren(); const x = rkRows().find((r) => r.ticker === window.rkSel); if (!x) return;
+    const f = (label, field, text, cls, help) => { const d = el('div'); d.appendChild(el('p', 'sr-lbl', label)); d.appendChild(rkMark(el('p', 'sr-val ' + (cls || ''), text), field, x.ticker)); if (help) d.appendChild(el('p', 'sr-help', help)); box.appendChild(d); };
+    f('Yearly growth', 'cagr_pct', pct(x.cagr_pct), tone(x.cagr_pct), 'since ' + shortD(x.start) + ' ' + x.start.slice(0, 4));
+    f('Sharpe', 'sharpe', num2(x.sharpe), '', 'Sortino ' + num2(x.sortino));
+    f('Max drawdown', 'max_drawdown_pct', pct(x.max_drawdown_pct), 'sr-down');
+    f('Volatility', 'volatility_pct', num2(x.volatility_pct, 0) + '%', '', 'now ' + num2(x.vol_3m_pct, 0) + '% (3 months)');
+    f('Beta to SPY', 'beta', num2(x.beta), '', 'now ' + num2(x.beta_3m) + ' (3 months)');
+    f('Bad day (VaR 95%)', 'var_95_pct', pct(x.var_95_pct), 'sr-down', 'worst day ' + pct(x.worst_day_pct));
+  });
+  const rkSeries = (tk) => { const d = dash.data('ai_bars'); if (d.status !== 'ok') return null; return d.data.filter((b) => b.ticker === tk).map((b) => ({ date: b.date, t: parseDay(b.date), close: +b.close })).sort((a, z) => d3.ascending(a.date, z.date)); };
+  const rkAxis = (svg, x, y, W, H, mg, fmt) => {
+    svg.append('g').attr('transform', `translate(0,${H - mg.bottom})`).call(d3.axisBottom(x).ticks(W < 500 ? 3 : 6).tickSizeOuter(0).tickFormat(d3.utcFormat('%b %Y')));
+    svg.append('g').attr('transform', `translate(${mg.left},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - mg.left - mg.right)).tickFormat(fmt));
+  };
+  const rkLine = (svg, data, x, y, key, color, width, dash2) => svg.append('path').datum(data).attr('d', d3.line().x((d) => x(d.t)).y((d) => y(d[key]))).style('fill', 'none').style('stroke', color).style('stroke-width', width).style('stroke-dasharray', dash2 || null);
+  const rkEnd = (svg, x, y, d, key, text, color, W) => svg.append('text').attr('x', Math.min(x(d.t) + 4, W - 4)).attr('y', y(d[key])).attr('dy', '0.35em').attr('text-anchor', x(d.t) + 60 > W ? 'end' : 'start').style('font-size', '12px').style('font-weight', 600).style('fill', color).style('paint-order', 'stroke').style('stroke', 'var(--color-panel)').style('stroke-width', 3).text(text);
+  const rkPair = () => {
+    const a = rkSeries(window.rkSel), b = rkSeries('SPY'); if (!a || !b || !a.length) return null;
+    const bm = new Map(b.map((x) => [x.date, x.close])); const rows = a.filter((x) => bm.has(x.date)); if (!rows.length) return null;
+    const a0 = rows[0].close, b0 = bm.get(rows[0].date); let pa = 0, pb = 0;
+    return rows.map((x) => { const sb = bm.get(x.date); pa = Math.max(pa, x.close); pb = Math.max(pb, sb); return { t: x.t, g: x.close / a0, gb: sb / b0, dd: (x.close / pa - 1) * 100, ddb: (sb / pb - 1) * 100 }; });
+  };
+  dash.draw('rk-growth', (box) => {
+    box.textContent = ''; const rows = rkPair(); if (!rows) { box.textContent = '—'; return; }
+    const W = box.clientWidth, H = box.clientHeight, mg = { top: 10, right: 54, bottom: 26, left: 44 };
+    const x = d3.scaleUtc().domain(d3.extent(rows, (d) => d.t)).range([mg.left, W - mg.right]);
+    const y = d3.scaleLog().domain([d3.min(rows, (d) => Math.min(d.g, d.gb)) * 0.95, d3.max(rows, (d) => Math.max(d.g, d.gb)) * 1.05]).range([H - mg.bottom, mg.top]);
+    const svg = d3.select(box).append('svg').attr('role', 'img').attr('aria-label', 'Growth of one dollar in ' + window.rkSel + ' and in SPY, on a log scale.');
+    rkAxis(svg, x, y, W, H, mg, (v) => '$' + d3.format('~g')(v));
+    rkLine(svg, rows, x, y, 'gb', 'var(--cds-chart-reference)', 1.5, '4 3'); rkLine(svg, rows, x, y, 'g', dash.colors[0], 2);
+    const last = rows[rows.length - 1];
+    rkEnd(svg, x, y, last, 'g', window.rkSel + ' $' + last.g.toFixed(2), dash.colors[0], W); rkEnd(svg, x, y, last, 'gb', 'SPY $' + last.gb.toFixed(2), 'var(--cds-chart-reference)', W);
+  });
+  dash.draw('rk-dd', (box) => {
+    box.textContent = ''; const rows = rkPair(); if (!rows) { box.textContent = '—'; return; }
+    const W = box.clientWidth, H = box.clientHeight, mg = { top: 6, right: 54, bottom: 26, left: 44 };
+    const x = d3.scaleUtc().domain(d3.extent(rows, (d) => d.t)).range([mg.left, W - mg.right]);
+    const y = d3.scaleLinear().domain([Math.min(-5, d3.min(rows, (d) => Math.min(d.dd, d.ddb))), 0]).nice().range([H - mg.bottom, mg.top]);
+    const svg = d3.select(box).append('svg').attr('role', 'img').attr('aria-label', 'Drawdown of ' + window.rkSel + ' and SPY below their running peaks.');
+    rkAxis(svg, x, y, W, H, mg, (v) => v + '%');
+    svg.append('path').datum(rows).attr('d', d3.area().x((d) => x(d.t)).y0(y(0)).y1((d) => y(d.dd))).style('fill', 'var(--color-bad)').style('fill-opacity', 0.35);
+    rkLine(svg, rows, x, y, 'ddb', 'var(--cds-chart-reference)', 1.5, '4 3');
+    const worst = d3.least(rows, (d) => d.dd); rkEnd(svg, x, y, worst, 'dd', worst.dd.toFixed(0) + '%', 'var(--color-bad)', W);
+  });
+  dash.draw('rk-roll', (box) => {
+    box.textContent = ''; const d = dash.data('risk_rolling'); if (d.status !== 'ok') { box.textContent = d.status === 'error' ? 'Could not be loaded.' : '—'; return; }
+    const rows = d.data.filter((r) => r.ticker === window.rkSel).map((r) => ({ t: parseDay(r.date), vol: +r.vol_3m_pct, beta: +r.beta_3m })).filter((r) => !isNaN(r.vol));
+    if (!rows.length) { box.textContent = 'No rolling data for ' + window.rkSel + '.'; return; }
+    const W = box.clientWidth, H = box.clientHeight, mg = { top: 10, right: 40, bottom: 26, left: 40 };
+    const x = d3.scaleUtc().domain(d3.extent(rows, (r) => r.t)).range([mg.left, W - mg.right]);
+    const yv = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.vol) * 1.1]).nice().range([H - mg.bottom, mg.top]);
+    const yb = d3.scaleLinear().domain([Math.min(0, d3.min(rows, (r) => r.beta)), Math.max(2, d3.max(rows, (r) => r.beta) * 1.1)]).nice().range([H - mg.bottom, mg.top]);
+    const svg = d3.select(box).append('svg').attr('role', 'img').attr('aria-label', 'Rolling three-month volatility and beta against SPY for ' + window.rkSel + '.');
+    rkAxis(svg, x, yv, W, H, mg, (v) => v + '%');
+    svg.append('g').attr('transform', `translate(${W - mg.right},0)`).call(d3.axisRight(yb).ticks(4).tickSize(0).tickPadding(6));
+    svg.append('line').attr('x1', mg.left).attr('x2', W - mg.right).attr('y1', yb(1)).attr('y2', yb(1)).style('stroke', 'var(--color-fg)').style('stroke-opacity', 0.25).style('stroke-dasharray', '2 3');
+    svg.append('path').datum(rows).attr('d', d3.area().x((r) => x(r.t)).y0(yv(0)).y1((r) => yv(r.vol))).style('fill', 'var(--cds-chart-reference)').style('fill-opacity', 0.25);
+    svg.append('path').datum(rows).attr('d', d3.line().x((r) => x(r.t)).y((r) => yb(r.beta))).style('fill', 'none').style('stroke', 'var(--color-fg)').style('stroke-width', 2);
+  });
+  dash.draw('rk-table', (tb) => {
+    tb.replaceChildren(); const r = rkRows();
+    if (dash.data('risk_metrics').status === 'error') { const tr = el('tr'); tr.appendChild(el('td', 'sr-empty', 'Could not be loaded.')); tb.appendChild(tr); return; }
+    const order = [...['SPY', 'QQQ', 'SOXX'].map((t) => r.find((x) => x.ticker === t)).filter(Boolean), ...d3.sort(r.filter((x) => !['SPY', 'QQQ', 'SOXX'].includes(x.ticker)), (x) => -x.sharpe)];
+    const spy = r.find((x) => x.ticker === 'SPY');
+    for (const x of order) {
+      const tr = el('tr'); tr.setAttribute('data-key', encodeURIComponent(x.ticker)); tr.setAttribute('aria-selected', String(x.ticker === window.rkSel)); tr.style.cursor = 'pointer';
+      tr.appendChild(el('td', null, x.ticker));
+      const cells = [[pct(x.cagr_pct), heat(x.cagr_pct, 100)], [num2(x.volatility_pct, 0) + '%', ''], [num2(x.sharpe), spy ? heat(x.sharpe - spy.sharpe, 1) : ''], [num2(x.sortino), ''], [pct(x.max_drawdown_pct), heat(x.max_drawdown_pct, 80)], [num2(x.calmar), ''], [pct(x.var_95_pct), ''], [num2(x.beta), ''], [pct(x.alpha_pct), heat(x.alpha_pct, 60)], [num2(x.vol_3m_pct, 0) + '%', ''], [num2(x.beta_3m), ''], [num2(x.corr_3m), '']];
+      for (const [v, bg] of cells) { const td = el('td', null, v); if (bg) td.style.background = bg; tr.appendChild(td); }
+      tr.onclick = () => { rkPick(x.ticker); const s = document.getElementById('risk'); if (s && s.scrollIntoView) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      tb.appendChild(tr);
+    }
   });
 
   // ---- World market map ----
