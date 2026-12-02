@@ -156,6 +156,38 @@
 .sr-vtab td:nth-child(2), .sr-vtab th:nth-child(2) { text-align: left; }
 .sr-vtab td:first-child small { color: var(--color-fg-muted); display: block; font-size: var(--cds-font-size-caption); }
 .sr-vtab td:last-child { color: var(--color-ok); }
+.sr-aihead { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: clamp(24px, 3.4vw, 38px); line-height: 1.15; margin: 4px 0 6px; max-width: 34ch; }
+.sr-aisub { margin: 0 0 var(--cds-gap-lg); color: var(--color-fg-muted); }
+.sr-ai .sr-head { border-bottom: 1px solid var(--color-border-line); padding-bottom: 4px; margin: var(--cds-gap-lg) 0 var(--cds-gap-sm); }
+.sr-ai .sr-head .sr-help { margin: 0; }
+.sr-wb { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 0 var(--cds-gap-xl, 28px); }
+.sr-wbr { display: grid; grid-template-columns: 8.5em minmax(0, 1fr) 4.6em; gap: 10px; align-items: center; padding: 22px 0 18px; border-bottom: 1px solid var(--color-border-line); }
+.sr-wbr .sr-rname b { display: block; }
+.sr-wbr .sr-rname small { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr-wtrack { position: relative; height: 14px; }
+.sr-wbar { position: absolute; top: 2px; height: 10px; border-radius: 5px; border: 1.5px solid currentColor; background: color-mix(in srgb, currentColor 14%, transparent); }
+.sr-wfill { position: absolute; top: 2px; height: 10px; border-radius: 5px 0 0 5px; background: color-mix(in srgb, currentColor 45%, transparent); }
+.sr-wmark { position: absolute; top: -3px; width: 4px; height: 20px; border-radius: 2px; background: currentColor; transform: translateX(-50%); }
+.sr-wlab { position: absolute; font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--color-fg-muted); }
+.sr-wlab b { color: var(--color-fg); }
+.sr-wlab .neg { color: var(--color-bad); font-weight: 600; }
+.sr-wpct { text-align: right; font-family: var(--font-anthropic-serif); font-size: 22px; line-height: 1; font-variant-numeric: tabular-nums; }
+.sr-wpct small { display: block; font-family: var(--font-anthropic-sans); font-size: 11px; color: var(--color-fg-muted); }
+.sr-heat td { font-variant-numeric: tabular-nums; }
+.sr-heat td:first-child { white-space: nowrap; }
+.sr-gtag { font-size: 11px; padding: 1px 7px; border-radius: 999px; margin-left: 6px; color: var(--color-bg); vertical-align: 1px; }
+.sr-aigrid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--cds-gap-xl, 28px); }
+.sr-scatter { position: relative; height: 420px; }
+.sr-scatter svg { display: block; width: 100%; height: 100%; }
+.sr-scatter .tick text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); }
+.sr-scatter .tick line { stroke: var(--cds-chart-grid); }
+.sr-scatter .domain { display: none; }
+.sr-brcards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cds-gap-sm); }
+.sr-brcards div { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 10px 12px; }
+.sr-brcards p { margin: 0; }
+.sr-brcards .sr-hbig { font-size: 26px; }
+@media (max-width: 900px) { .sr-aigrid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .sr-wbr { grid-template-columns: 6.5em minmax(0, 1fr) 3.8em; gap: 16px; } }
 .sr-tag { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--color-border-line); color: var(--color-fg-muted); margin-left: 4px; }
 .sr-ixgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--cds-gap-md); margin-top: var(--cds-gap-md); }
 .sr-ix { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-md, 12px); display: grid; gap: 8px; align-content: start; min-width: 0; }
@@ -246,6 +278,42 @@
       </div>
     </div>
     <p class="sr-note" id="market-note">Gathered from news websites (CNBC, AP, Longbridge, StockTitan and company-ranking sites) on 1 Dec 2026, so figures are approximate. The sites disagree on company values, so ranges are shown, and places 9 and 10 could not be confirmed. Losers are from a list of US companies worth over $100 billion.</p>
+  </section>
+
+  <section class="sr-card sr-ai" id="ai-names">
+    <p class="sr-lbl">AI names vs the indexes, to <span data-draw="ai-date">—</span></p>
+    <h2 class="sr-aihead" data-draw="ai-headline" data-source="ai_metrics">—</h2>
+    <p class="sr-aisub" data-draw="ai-sub" data-source="ai_metrics us_breadth">—</p>
+
+    <div class="sr-head"><h3 class="sr-h3">High, then low, then now: how much of each drop has been won back</h3><span class="sr-help">Bar: fall from the 52-week high to the lowest close since. Marker: latest close.</span></div>
+    <div class="sr-wb" data-draw="ai-wonback" data-source="ai_metrics"></div>
+
+    <div class="sr-head"><h3 class="sr-h3">The numbers</h3><span class="sr-help">Vol: dollar volume vs the average of the 20 sessions before</span></div>
+    <div class="sr-scroll">
+      <table class="sr-table sr-heat" data-source="ai_metrics" data-row-key="ticker">
+        <thead><tr><th data-field="ticker">Ticker</th><th data-field="day_pct">Last day</th><th data-field="d5_pct">5 days</th><th data-field="m1_pct">1 month</th><th data-field="ytd_pct">2026</th><th data-field="from_high_pct">From high</th><th data-field="off_low_pct">Off the low</th><th data-field="vol_ratio">Vol vs normal</th><th data-field="vol5_ratio">5-day vol</th><th data-field="dollar_volume">$ volume</th></tr></thead>
+        <tbody data-draw="ai-table"></tbody>
+      </table>
+    </div>
+
+    <div class="sr-aigrid">
+      <div>
+        <div class="sr-head"><h3 class="sr-h3">2026 winners giving it back</h3><span class="sr-help">Change in 2026 vs past month</span></div>
+        <div class="sr-scatter" data-draw="ai-scatter" data-source="ai_metrics"></div>
+      </div>
+      <div>
+        <h3 class="sr-h3">Median by group</h3>
+        <div class="sr-scroll">
+          <table class="sr-table" data-source="ai_groups" data-row-key="group">
+            <thead><tr><th data-field="group">Group</th><th data-field="m1_pct">1 month</th><th data-field="from_high_pct">From high</th><th data-field="vol5_ratio">5-day vol</th></tr></thead>
+            <tbody data-draw="ai-groups"></tbody>
+          </table>
+        </div>
+        <h3 class="sr-h3" style="margin-top: var(--cds-gap-lg)">US market on <span data-draw="br-date">—</span></h3>
+        <div class="sr-brcards" data-draw="ai-breadth" data-source="us_breadth"></div>
+      </div>
+    </div>
+    <p class="sr-help">Data from Tauric: daily closing prices adjusted for splits and dividends, US listings only (TSMC, ASML, SAP and Alibaba through their US shares). SOXX stands in for a semiconductor fund. Big AI names without a US listing, such as SK Hynix, Samsung, SoftBank and Tokyo Electron, are not included. Not investment advice.</p>
   </section>
 
   <section class="sr-card" id="value-box">
@@ -848,6 +916,141 @@
       .on('pointermove', show).on('pointerdown', show).on('pointerleave', () => tip.style('display', 'none'));
   });
   dash.draw('crypto-vol', cryptoList('volume_24h', 'Traded'));
+  // ---- AI names vs the indexes ----
+  const GROUP_COLOR = { 'Index fund': '#3b5b8c', 'AI chips': '#2e8f73', 'Memory': '#7a4fa0', 'Neocloud': '#c98a1c', 'Software': '#b4563c', 'Platforms': '#5a6f2e' };
+  dash.calc('ai_metrics', {
+    title: 'AI names: returns, distance from high, volume',
+    description: 'From daily closes: last day, 5 sessions, 21 sessions (1 month), since the last close of 2025, change from the highest close in the past year, rise from the lowest close since that high, share of the fall won back, and dollar volume (close × shares) vs the average of the 20 sessions before.',
+    inputs: ['ai_bars', 'ai_meta'],
+    fn: (bars, meta) => {
+      const by = d3.group(bars, (b) => b.ticker);
+      return meta.map((m) => {
+        const b = (by.get(m.ticker) || []).map((x) => ({ date: x.date, close: +x.close, dv: +x.close * +x.volume })).sort((a, z) => d3.ascending(a.date, z.date));
+        const n = b.length; if (n < 30) return null;
+        const c = (i) => b[n - 1 - i].close;
+        const hi = d3.maxIndex(b, (x) => x.close);
+        let lo = hi; for (let i = hi; i < n; i++) if (b[i].close < b[lo].close) lo = i;
+        const ye = b.filter((x) => x.date <= '2025-12-31').pop();
+        const now = c(0), H = b[hi].close, L = b[lo].close;
+        const avg20 = d3.mean(b.slice(n - 21, n - 1), (x) => x.dv), avg20b = d3.mean(b.slice(n - 25, n - 5), (x) => x.dv);
+        const r = (x) => +(x * 100).toFixed(2);
+        return { ticker: m.ticker, name: m.name, group: m.group, country: m.country, market_cap_usd: m.market_cap_usd, last_date: b[n - 1].date,
+          day_pct: r(now / c(1) - 1), d5_pct: r(now / c(5) - 1), m1_pct: r(now / c(21) - 1), ytd_pct: ye ? r(now / ye.close - 1) : null,
+          high_date: b[hi].date, low_date: b[lo].date, from_high_pct: r(now / H - 1), low_from_high_pct: r(L / H - 1), off_low_pct: r(now / L - 1),
+          won_back_pct: H > L ? +((now - L) / (H - L) * 100).toFixed(1) : 100,
+          vol_ratio: +(b[n - 1].dv / avg20).toFixed(2), vol5_ratio: +(d3.mean(b.slice(n - 5), (x) => x.dv) / avg20b).toFixed(2), dollar_volume: Math.round(b[n - 1].dv) };
+      }).filter(Boolean);
+    }
+  });
+  dash.calc('ai_groups', {
+    title: 'AI names: medians by group',
+    description: 'Median 1-month change, change from high and 5-day volume ratio for each group of AI names (index funds left out).',
+    inputs: ['ai_metrics'],
+    fn: (metrics) => d3.groups(metrics.filter((m) => m.group !== 'Index fund'), (m) => m.group).map(([group, list]) => ({ group, count: list.length, m1_pct: +d3.median(list, (m) => m.m1_pct).toFixed(1), from_high_pct: +d3.median(list, (m) => m.from_high_pct).toFixed(1), vol5_ratio: +d3.median(list, (m) => m.vol5_ratio).toFixed(2) }))
+  });
+  const aiRows = () => { const d = dash.data('ai_metrics'); return d.status === 'ok' && d.data ? d.data : []; };
+  const aiMark = (e, field, t) => { e.setAttribute('data-source', 'ai_metrics'); e.setAttribute('data-field', field); e.setAttribute('data-where', 'ticker=' + encodeURIComponent(t)); return e; };
+  const shortD = (s) => s ? d3.utcFormat('%-d %b')(parseDay(s)) : '—';
+  dash.draw('ai-date', (e) => { const r = aiRows(); e.textContent = r.length ? fmtDay(parseDay(r[0].last_date)) : '—'; });
+  dash.draw('ai-headline', (h) => {
+    const r = aiRows(); h.replaceChildren(); if (!r.length) { h.textContent = '—'; return; }
+    const get = (t) => r.find((x) => x.ticker === t);
+    const wb = (x, cls) => { const s = aiMark(el('span', cls, Math.round(x.won_back_pct) + '%'), 'won_back_pct', x.ticker); return s; };
+    const spy = get('SPY'), qqq = get('QQQ');
+    const ai = d3.sort(r.filter((x) => x.group !== 'Index fund'), (x) => x.won_back_pct).slice(0, 3);
+    if (spy && qqq) { h.append('SPY has won back ', wb(spy, 'sr-up'), ' of its fall from the high and QQQ ', wb(qqq, 'sr-up'), '. '); }
+    h.append('Least won back among the AI names: ');
+    ai.forEach((x, i) => { h.append(x.ticker + ' ', wb(x, 'sr-down'), i < ai.length - 1 ? ', ' : '.'); });
+  });
+  dash.draw('ai-sub', (p) => {
+    const r = aiRows(); const br = (dash.data('us_breadth').data || [])[0]; p.replaceChildren(); if (!r.length) { p.textContent = '—'; return; }
+    const nv = r.find((x) => x.ticker === 'NVDA');
+    const up = r.filter((x) => x.group !== 'Index fund' && x.day_pct > 0).length, tot = r.filter((x) => x.group !== 'Index fund').length;
+    const best = d3.greatest(r, (x) => x.day_pct);
+    if (nv) p.append('NVDA has won back ', aiMark(el('b', null, Math.round(nv.won_back_pct) + '%'), 'won_back_pct', 'NVDA'), '. ');
+    p.append('On the last day ' + up + ' of ' + tot + ' AI names rose, led by ' + best.ticker + ' ', aiMark(el('b', 'sr-up', pct(best.day_pct)), 'day_pct', best.ticker), '.');
+    if (br && br.sectors_up != null) { const s = el('b', null, br.sectors_up + ' of ' + br.sectors_total); s.setAttribute('data-source', 'us_breadth'); s.setAttribute('data-field', 'sectors_up'); s.setAttribute('data-row', '0'); p.append(' ', s, ' US sectors were up.'); }
+  });
+  dash.draw('ai-wonback', (box) => {
+    const r = aiRows(); box.replaceChildren(); if (!r.length) { box.textContent = '—'; return; }
+    const minPct = Math.min(-80, Math.floor(d3.min(r, (x) => x.low_from_high_pct) / 10) * 10);
+    const pos = (v) => ((v - minPct) / -minPct * 100);
+    const order = [...r.filter((x) => x.group === 'Index fund'), ...d3.sort(r.filter((x) => x.group !== 'Index fund'), (x) => -x.won_back_pct)];
+    for (const x of order) {
+      const row = el('div', 'sr-wbr'); row.style.color = GROUP_COLOR[x.group] || 'var(--color-fg)';
+      const nm = el('span', 'sr-rname'); nm.style.color = 'var(--color-fg)'; nm.appendChild(el('b', null, x.ticker)); nm.appendChild(el('small', null, x.name)); nm.appendChild(el('small', 'sr-whi', 'high ' + shortD(x.high_date))); row.appendChild(nm);
+      const tr = el('div', 'sr-wtrack'); tr.setAttribute('role', 'img'); tr.setAttribute('aria-label', x.ticker + ': high ' + shortD(x.high_date) + ', low ' + x.low_from_high_pct.toFixed(0) + '% on ' + shortD(x.low_date) + ', now ' + x.from_high_pct.toFixed(0) + '%');
+      const bar = el('div', 'sr-wbar'); bar.style.left = pos(x.low_from_high_pct) + '%'; bar.style.right = '0'; tr.appendChild(bar);
+      const fill = el('div', 'sr-wfill'); fill.style.left = pos(x.low_from_high_pct) + '%'; fill.style.width = (pos(x.from_high_pct) - pos(x.low_from_high_pct)) + '%'; tr.appendChild(fill);
+      const mk = el('div', 'sr-wmark'); mk.style.left = pos(x.from_high_pct) + '%'; tr.appendChild(mk);
+      const nowL = el('span', 'sr-wlab'); nowL.style.left = pos(x.from_high_pct) + '%'; nowL.style.bottom = '17px'; nowL.style.transform = 'translateX(-50%)'; nowL.append('now '); nowL.appendChild(aiMark(el('b', null, x.from_high_pct.toFixed(0) + '%'), 'from_high_pct', x.ticker)); tr.appendChild(nowL);
+      const lowL = el('span', 'sr-wlab'); lowL.style.right = (100 - pos(x.low_from_high_pct)) + '%'; lowL.style.top = '15px'; lowL.style.transform = 'translateX(50%)'; lowL.appendChild(aiMark(el('span', 'neg', x.low_from_high_pct.toFixed(0) + '%'), 'low_from_high_pct', x.ticker)); lowL.append(' low ' + shortD(x.low_date)); tr.appendChild(lowL);
+      row.appendChild(tr);
+      const w = el('div', 'sr-wpct'); w.style.color = 'var(--color-fg)'; w.appendChild(aiMark(el('span', null, Math.round(x.won_back_pct) + '%'), 'won_back_pct', x.ticker)); w.appendChild(el('small', null, 'won back')); row.appendChild(w);
+      box.appendChild(row);
+    }
+  });
+  const heat = (v, cap) => { if (v == null || isNaN(v)) return ''; const a = Math.min(1, Math.abs(v) / cap); return 'color-mix(in srgb, ' + (v >= 0 ? 'var(--color-ok)' : 'var(--color-bad)') + ' ' + Math.round(8 + a * 50) + '%, transparent)'; };
+  dash.draw('ai-table', (tb) => {
+    tb.replaceChildren(); const r = aiRows();
+    if (dash.data('ai_metrics').status === 'error') { const tr = el('tr'); tr.appendChild(el('td', 'sr-empty', 'Could not be loaded.')); tb.appendChild(tr); return; }
+    const order = [...r.filter((x) => x.group === 'Index fund'), ...d3.sort(r.filter((x) => x.group !== 'Index fund'), (x) => x.m1_pct)];
+    const cols = [['day_pct', 10], ['d5_pct', 15], ['m1_pct', 40], ['ytd_pct', 150], ['from_high_pct', 70], ['off_low_pct', 30]];
+    for (const x of order) {
+      const tr = el('tr'); tr.setAttribute('data-key', encodeURIComponent(x.ticker));
+      const td0 = el('td'); td0.appendChild(el('b', null, x.ticker)); const tag = el('span', 'sr-gtag', x.group === 'Index fund' ? 'fund' : x.group); tag.style.background = GROUP_COLOR[x.group]; td0.appendChild(tag); tr.appendChild(td0);
+      for (const [f, cap] of cols) { const td = el('td', null, x[f] == null ? '—' : pct(x[f])); td.style.background = heat(x[f], cap); tr.appendChild(td); }
+      for (const f of ['vol_ratio', 'vol5_ratio']) { const td = el('td', null, x[f].toFixed(2) + '×'); if (x[f] >= 1.1) td.style.fontWeight = '700'; td.style.color = x[f] >= 1.1 ? 'var(--cds-chart-status-critical, var(--color-warn))' : 'var(--color-fg-muted)'; tr.appendChild(td); }
+      tr.appendChild(el('td', null, big(x.dollar_volume)));
+      tb.appendChild(tr);
+    }
+  });
+  dash.draw('ai-groups', (tb) => {
+    tb.replaceChildren(); const d = dash.data('ai_groups'); if (d.status !== 'ok' || !d.data) return;
+    for (const g of d3.sort(d.data, (x) => x.m1_pct)) {
+      const tr = el('tr'); tr.setAttribute('data-key', encodeURIComponent(g.group));
+      const td0 = el('td'); const dot = el('span', 'sr-gtag', g.count); dot.style.background = GROUP_COLOR[g.group]; td0.append(g.group); td0.appendChild(dot); tr.appendChild(td0);
+      const a = el('td', null, pct(g.m1_pct)); a.style.background = heat(g.m1_pct, 40); tr.appendChild(a);
+      const b2 = el('td', null, pct(g.from_high_pct)); b2.style.background = heat(g.from_high_pct, 70); tr.appendChild(b2);
+      tr.appendChild(el('td', null, g.vol5_ratio.toFixed(2) + '×'));
+      tb.appendChild(tr);
+    }
+  });
+  dash.draw('br-date', (e) => { const b = (dash.data('us_breadth').data || [])[0]; e.textContent = b && b.session_date ? fmtDay(parseDay(b.session_date)) : '—'; });
+  dash.draw('ai-breadth', (box) => {
+    box.replaceChildren(); const d = dash.data('us_breadth'); const b = (d.data || [])[0]; if (d.status !== 'ok' || !b) return;
+    const card = (bigText, cls, label, field) => { const c = el('div'); const p = el('p', 'sr-hbig ' + (cls || ''), bigText); if (field) { p.setAttribute('data-source', 'us_breadth'); p.setAttribute('data-field', field); p.setAttribute('data-row', '0'); } c.appendChild(p); c.appendChild(el('p', 'sr-help', label)); box.appendChild(c); };
+    card(b.sectors_up + ' / ' + b.sectors_total, '', 'US sectors up on the day', 'sectors_up');
+    for (const nm of ['S&P 500', 'Nasdaq Composite', 'Cboe Volatility Index']) {
+      const x = (b.indices || []).find((i) => i.name === nm); if (!x) continue;
+      if (nm === 'Cboe Volatility Index') card((+x.level).toFixed(1), '', 'VIX fear gauge, ' + pct(x.change_pct) + ' on the day');
+      else card(pct(x.change_pct), tone(x.change_pct), nm + ' at ' + d3.format(',.0f')(x.level) + ', ' + ((x.level / x.high_52w - 1) * 100).toFixed(1) + '% from its 52-week high');
+    }
+  });
+  dash.draw('ai-scatter', (box) => {
+    const r = aiRows().filter((x) => x.group !== 'Index fund' && x.ytd_pct != null); box.textContent = ''; if (!r.length) { box.textContent = '—'; return; }
+    const W = box.clientWidth, H = box.clientHeight, mg = { top: 12, right: 16, bottom: 34, left: 46 };
+    const pad = (e) => { const s = (e[1] - e[0]) * 0.08; return [e[0] - s, e[1] + s]; };
+    const x = d3.scaleLinear().domain(pad(d3.extent([...r.map((d) => d.ytd_pct), 0]))).nice().range([mg.left, W - mg.right]);
+    const y = d3.scaleLinear().domain(pad(d3.extent([...r.map((d) => d.m1_pct), 0]))).nice().range([H - mg.bottom, mg.top]);
+    const svg = d3.select(box).append('svg').attr('role', 'img').attr('aria-label', 'Scatter of ' + r.length + ' AI names: change in 2026 against change over the past month.');
+    svg.append('rect').attr('x', x(0)).attr('y', y(0)).attr('width', Math.max(0, W - mg.right - x(0))).attr('height', Math.max(0, H - mg.bottom - y(0))).style('fill', 'color-mix(in srgb, var(--color-bad) 8%, transparent)');
+    svg.append('text').attr('x', W - mg.right - 6).attr('y', y(0) + 16).attr('text-anchor', 'end').style('font-size', '12px').style('fill', 'var(--color-bad)').text('2026 winners giving it back');
+    svg.append('g').attr('transform', `translate(0,${H - mg.bottom})`).call(d3.axisBottom(x).ticks(W < 500 ? 4 : 6).tickFormat((v) => (v > 0 ? '+' : '') + v + '%').tickSize(-(H - mg.top - mg.bottom)));
+    svg.append('g').attr('transform', `translate(${mg.left},0)`).call(d3.axisLeft(y).ticks(5).tickFormat((v) => (v > 0 ? '+' : '') + v + '%').tickSize(-(W - mg.left - mg.right)));
+    svg.append('line').attr('x1', x(0)).attr('x2', x(0)).attr('y1', mg.top).attr('y2', H - mg.bottom).style('stroke', 'var(--color-fg)');
+    svg.append('line').attr('x1', mg.left).attr('x2', W - mg.right).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--color-fg)');
+    svg.append('text').attr('x', (mg.left + W - mg.right) / 2).attr('y', H - 4).attr('text-anchor', 'middle').style('font-size', '12px').style('fill', 'var(--cds-text-secondary)').text('Change in 2026 →');
+    svg.append('text').attr('transform', `translate(12,${(mg.top + H - mg.bottom) / 2}) rotate(-90)`).attr('text-anchor', 'middle').style('font-size', '12px').style('fill', 'var(--cds-text-secondary)').text('Past month →');
+    const g = svg.append('g').selectAll('g').data(r).join('g').attr('transform', (d) => `translate(${x(d.ytd_pct)},${y(d.m1_pct)})`);
+    g.append('circle').attr('r', 6).style('fill', 'var(--color-panel)').style('stroke', (d) => GROUP_COLOR[d.group]).style('stroke-width', 2.5);
+    const placed = [];
+    g.append('text').attr('x', 9).attr('dy', '0.35em').style('font-size', '11px').style('font-weight', 600).style('fill', 'var(--color-fg)').style('paint-order', 'stroke').style('stroke', 'var(--color-panel)').style('stroke-width', 3)
+      .text((d) => d.ticker).each(function (d) { const px = x(d.ytd_pct), py = y(d.m1_pct); let dy = 0; for (let k = 0; k < 6 && placed.some((p) => Math.abs(p[0] - px) < 40 && Math.abs(p[1] - (py + dy)) < 12); k++) dy += 12; placed.push([px, py + dy]); d3.select(this).attr('y', dy); if (px > W - 60) d3.select(this).attr('x', -9).attr('text-anchor', 'end'); });
+    const tip = d3.select(box).append('div').attr('class', 'sr-tip').style('display', 'none');
+    g.style('cursor', 'default').on('pointermove', (ev, d) => { const [px, py] = d3.pointer(ev, box); tip.style('display', null).html(''); tip.append('strong').text(d.ticker + ' ' + d.name); const dl = tip.append('dl'); const add = (k, v) => { dl.append('dt').text(k); dl.append('dd').text(v); }; add('2026', pct(d.ytd_pct)); add('1 month', pct(d.m1_pct)); add('From high', pct(d.from_high_pct)); add('Group', d.group); const tw = tip.node().offsetWidth; tip.style('left', Math.max(0, px + 12 + tw > W ? px - 12 - tw : px + 12) + 'px').style('top', Math.max(0, py - 20) + 'px'); }).on('pointerleave', () => tip.style('display', 'none'));
+  });
+
   // ---- World market map ----
   window.wmReg = 'all';
   window.wmSel = null;
