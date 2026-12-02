@@ -205,6 +205,27 @@
 .sr-rkv { color: var(--cds-chart-reference); }
 .sr-heat tr[aria-selected="true"] td { font-weight: var(--cds-font-weight-medium); }
 .sr-heat tr[aria-selected="true"] td:first-child { box-shadow: inset 3px 0 0 var(--color-fg); }
+.sr-qs { margin-top: var(--cds-gap-xl, 28px); padding-top: var(--cds-gap-lg); border-top: 2px solid var(--color-fg); }
+.sr-qstitle { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: clamp(22px, 3vw, 30px); margin: 0 0 4px; }
+.sr-qsgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--cds-gap-md) var(--cds-gap-lg); margin-top: var(--cds-gap-md); align-items: start; }
+.sr-qsgrid table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: var(--cds-font-size-body); }
+.sr-qsgrid caption { text-align: left; font-weight: var(--cds-font-weight-medium); padding: 0 0 4px; border-bottom: 1px solid var(--color-fg); }
+.sr-qsgrid td, .sr-qsgrid th { padding: 4px 6px; border-bottom: 1px solid var(--color-border-line); text-align: right; white-space: nowrap; }
+.sr-qsgrid th { font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.sr-qsgrid td:first-child, .sr-qsgrid th:first-child { text-align: left; white-space: normal; }
+.sr-qsgrid td:nth-child(3) { color: var(--color-fg-muted); }
+.sr-month td, .sr-month th { text-align: right; padding: 5px 6px; font-size: 13px; }
+.sr-month td:first-child, .sr-month th:first-child { text-align: left; font-weight: var(--cds-font-weight-medium); }
+.sr-month td:last-child { font-weight: var(--cds-font-weight-medium); border-left: 2px solid var(--color-border-line); }
+.sr-yrs { display: grid; gap: 8px; margin-bottom: var(--cds-gap-md); }
+.sr-yr { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) 5.2em; gap: 8px; align-items: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sr-yr .bars { position: relative; height: 26px; }
+.sr-yr .bars i { position: absolute; height: 11px; border-radius: 2px; }
+.sr-yr .bars i.s { top: 0; }
+.sr-yr .bars i.b { top: 14px; background: var(--cds-chart-reference); opacity: 0.7; }
+.sr-yr .bars .zero { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--color-fg); opacity: 0.5; }
+.sr-yr span:last-child { text-align: right; line-height: 1.15; }
+.sr-yr span:last-child small { display: block; color: var(--color-fg-muted); }
 .sr-tag { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--color-border-line); color: var(--color-fg-muted); margin-left: 4px; }
 .sr-ixgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--cds-gap-md); margin-top: var(--cds-gap-md); }
 .sr-ix { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-md, 12px); display: grid; gap: 8px; align-content: start; min-width: 0; }
@@ -355,7 +376,30 @@
         <p class="sr-help">Beta 2 means the stock has tended to move about twice as much as SPY. Volatility is how widely daily moves swing, scaled to a year.</p>
       </div>
     </div>
-    <div class="sr-head"><h3 class="sr-h3">All tickers</h3><span class="sr-help">QuantStats metrics vs SPY; last three columns from gs-quant. Click a row to chart it.</span></div>
+    <div class="sr-qs" id="qs-report">
+      <h3 class="sr-qstitle">QuantStats report: <span data-draw="qs-ticker">—</span> vs SPY</h3>
+      <p class="sr-help" data-draw="qs-period" data-source="risk_metrics">—</p>
+      <div class="sr-qsgrid" data-draw="qs-metrics" data-source="qs_report"></div>
+      <div class="sr-head"><h3 class="sr-h3">Monthly returns</h3><span class="sr-help">Green months rose, red fell; last column is the whole year</span></div>
+      <div class="sr-scroll"><table class="sr-table sr-month" data-draw="qs-monthly" data-source="qs_periods"></table></div>
+      <div class="sr-aigrid">
+        <div>
+          <div class="sr-head"><h3 class="sr-h3">Each year vs SPY</h3></div>
+          <div class="sr-yrs" data-draw="qs-years" data-source="qs_periods"></div>
+          <div class="sr-head"><h3 class="sr-h3">Five worst drawdowns</h3></div>
+          <div class="sr-scroll"><table class="sr-table" data-source="qs_drawdowns" data-row-key="ticker,start"><thead><tr><th data-field="start">Began</th><th data-field="bottom">Bottom</th><th data-field="end">Recovered</th><th data-field="depth_pct">Depth</th><th data-field="days">Days</th></tr></thead><tbody data-draw="qs-dd"></tbody></table></div>
+        </div>
+        <div>
+          <div class="sr-head"><h3 class="sr-h3">Rolling 6-month Sharpe</h3><span class="sr-help">Dashed line: SPY</span></div>
+          <div class="sr-rkchart" data-draw="qs-sharpe" data-source="risk_rolling"></div>
+          <div class="sr-head"><h3 class="sr-h3">Daily returns: how often each size of move happened</h3></div>
+          <div class="sr-rkchart sr-rkshort" data-draw="qs-hist" data-source="ai_bars"></div>
+        </div>
+      </div>
+      <p class="sr-help">Calculated with QuantStats from Tauric daily closes, risk-free rate 0%. The same figures, plus charts of every metric, are in the <a href="https://claude.ai/artifact/FxXDZ7yUX167RU9uFTEpGv">full QuantStats reports</a>.</p>
+    </div>
+
+    <div class="sr-head"><h3 class="sr-h3">All tickers</h3><span class="sr-help">QuantStats metrics vs SPY; last three columns from gs-quant. Click a row to see its report.</span></div>
     <div class="sr-scroll">
       <table class="sr-table sr-heat" data-source="risk_metrics" data-row-key="ticker">
         <thead><tr><th data-field="ticker">Ticker</th><th data-field="cagr_pct">Yearly growth</th><th data-field="volatility_pct">Volatility</th><th data-field="sharpe">Sharpe</th><th data-field="sortino">Sortino</th><th data-field="max_drawdown_pct">Max drawdown</th><th data-field="calmar">Calmar</th><th data-field="var_95_pct">Bad day (VaR 95%)</th><th data-field="beta">Beta</th><th data-field="alpha_pct">Alpha</th><th data-field="vol_3m_pct">3-mo vol</th><th data-field="beta_3m">3-mo beta</th><th data-field="corr_3m">3-mo corr.</th></tr></thead>
@@ -1106,7 +1150,7 @@
   window.rkSel = window.rkSel || 'NVDA';
   const rkRows = () => { const d = dash.data('risk_metrics'); return d.status === 'ok' && Array.isArray(d.data) ? d.data : []; };
   const rkMark = (e, f, tk) => { e.setAttribute('data-source', 'risk_metrics'); e.setAttribute('data-field', f); e.setAttribute('data-where', 'ticker=' + encodeURIComponent(tk)); return e; };
-  const rkPick = (tk) => { window.rkSel = tk; for (const n of ['rk-pick', 'rk-figs', 'rk-growth', 'rk-dd', 'rk-roll', 'rk-table']) dash.draw(n); };
+  const rkPick = (tk) => { window.rkSel = tk; for (const n of ['rk-pick', 'rk-figs', 'rk-growth', 'rk-dd', 'rk-roll', 'rk-table', 'qs-ticker', 'qs-period', 'qs-metrics', 'qs-monthly', 'qs-years', 'qs-dd', 'qs-sharpe', 'qs-hist']) dash.draw(n); };
   const num2 = (v, dp = 2) => v == null || isNaN(v) ? '—' : (+v).toFixed(dp);
   dash.draw('rk-date', (e) => { const r = rkRows(); e.textContent = r.length ? fmtDay(parseDay(d3.max(r, (x) => x.end))) : '—'; });
   dash.draw('rk-headline', (h) => {
@@ -1191,9 +1235,112 @@
       tr.appendChild(el('td', null, x.ticker));
       const cells = [[pct(x.cagr_pct), heat(x.cagr_pct, 100)], [num2(x.volatility_pct, 0) + '%', ''], [num2(x.sharpe), spy ? heat(x.sharpe - spy.sharpe, 1) : ''], [num2(x.sortino), ''], [pct(x.max_drawdown_pct), heat(x.max_drawdown_pct, 80)], [num2(x.calmar), ''], [pct(x.var_95_pct), ''], [num2(x.beta), ''], [pct(x.alpha_pct), heat(x.alpha_pct, 60)], [num2(x.vol_3m_pct, 0) + '%', ''], [num2(x.beta_3m), ''], [num2(x.corr_3m), '']];
       for (const [v, bg] of cells) { const td = el('td', null, v); if (bg) td.style.background = bg; tr.appendChild(td); }
-      tr.onclick = () => { rkPick(x.ticker); const s = document.getElementById('risk'); if (s && s.scrollIntoView) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      tr.onclick = () => { rkPick(x.ticker); const s = document.getElementById('qs-report'); if (s && s.scrollIntoView) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
       tb.appendChild(tr);
     }
+  });
+
+  // ---- QuantStats report, natively ----
+  const qsMark = (e, src, where) => { e.setAttribute('data-source', src); e.setAttribute('data-where', where); return e; };
+  const enc = encodeURIComponent;
+  const qsFmt = (v, kind, signed) => v == null ? '—' : kind === 'pct' ? (signed ? pct(+v) : ((+v) < 0 ? '−' : '') + Math.abs(+v).toFixed(1) + '%') : kind === 'int' ? String(v) : kind === 'date' ? fmtDay(parseDay(String(v))) : (+v).toFixed(2);
+  dash.draw('qs-ticker', (e) => { e.textContent = window.rkSel || '—'; });
+  dash.draw('qs-period', (e) => { const x = rkRows().find((r) => r.ticker === window.rkSel); e.textContent = x ? 'From ' + fmtDay(parseDay(x.start)) + ' to ' + fmtDay(parseDay(x.end)) + ', ' + x.days + ' trading days.' : '—'; });
+  dash.draw('qs-metrics', (box) => {
+    box.replaceChildren(); const d = dash.data('qs_report');
+    if (d.status === 'error') { box.appendChild(el('p', 'sr-empty', 'The report could not be loaded.')); return; }
+    const rows = (Array.isArray(d.data) ? d.data : []).filter((r) => r.ticker === window.rkSel); if (!rows.length) return;
+    const endRow = rkRows().find((r) => r.ticker === window.rkSel);
+    for (const [section, list] of d3.groups(rows, (r) => r.section)) {
+      const tb = el('table'); tb.setAttribute('data-source', 'qs_report'); tb.setAttribute('data-row-key', 'ticker,metric');
+      tb.appendChild(el('caption', null, section));
+      const hr = el('tr'); for (const [h, f] of [['Metric', 'metric'], [window.rkSel, 'value'], ['SPY', 'spy']]) { const th = el('th', null, h); th.setAttribute('data-field', f); hr.appendChild(th); }
+      const thead = el('thead'); thead.appendChild(hr); tb.appendChild(thead);
+      const body = el('tbody');
+      for (const r of list) {
+        const tr = el('tr'); tr.setAttribute('data-key', enc(r.ticker) + ',' + enc(r.metric));
+        tr.appendChild(el('td', null, r.metric));
+        const signed = r.section === 'Returns' || r.metric === 'Alpha (yearly)';
+        let v = qsFmt(r.value, r.kind, signed);
+        if (r.metric === 'Max drawdown ended' && endRow && r.value === endRow.end) v = 'not yet';
+        const tv = el('td', r.kind === 'pct' && r.value != null && r.section === 'Returns' ? tone(+r.value) : null, v); tr.appendChild(tv);
+        tr.appendChild(el('td', null, window.rkSel === 'SPY' ? '' : qsFmt(r.spy, r.kind, signed)));
+        body.appendChild(tr);
+      }
+      tb.appendChild(body); box.appendChild(tb);
+    }
+  });
+  const qsPeriods = (tk) => { const d = dash.data('qs_periods'); return d.status === 'ok' ? d.data.filter((r) => r.ticker === tk) : []; };
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  dash.draw('qs-monthly', (tb) => {
+    tb.replaceChildren(); const rows = qsPeriods(window.rkSel); if (!rows.length) return;
+    const thead = el('thead'); const hr = el('tr'); for (const h of ['Year', ...MONTHS, 'Year total']) hr.appendChild(el('th', null, h)); thead.appendChild(hr); tb.appendChild(thead);
+    const body = el('tbody');
+    for (const [year, list] of d3.sort(d3.groups(rows, (r) => +r.year), (g) => -g[0])) {
+      const tr = el('tr'); tr.appendChild(el('td', null, String(year)));
+      for (const m of [...MONTHS, 'Year']) {
+        const r = list.find((x) => x.period === m); const td = el('td');
+        if (r && r.return_pct !== '' && r.return_pct != null) { const v = +r.return_pct; td.textContent = (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1); td.style.background = heat(v, m === 'Year' ? 80 : 25); qsMark(td, 'qs_periods', 'ticker=' + enc(window.rkSel) + '&year=' + year + '&period=' + m); td.setAttribute('data-field', 'return_pct'); }
+        tr.appendChild(td);
+      }
+      body.appendChild(tr);
+    }
+    tb.appendChild(body);
+  });
+  dash.draw('qs-years', (box) => {
+    box.replaceChildren(); const a = qsPeriods(window.rkSel).filter((r) => r.period === 'Year'); const b = qsPeriods('SPY').filter((r) => r.period === 'Year'); if (!a.length) return;
+    const all = [...a, ...b].map((r) => +r.return_pct); const lo = Math.min(0, d3.min(all)), hi = Math.max(0, d3.max(all)); const sc = (v) => (v - lo) / (hi - lo) * 100;
+    for (const r of d3.sort(a, (x) => +x.year)) {
+      const s = b.find((x) => +x.year === +r.year); const v = +r.return_pct, w = s ? +s.return_pct : null;
+      const row = el('div', 'sr-yr'); row.appendChild(el('span', null, String(r.year)));
+      const bars = el('div', 'bars'); const z = el('span', 'zero'); z.style.left = sc(0) + '%'; bars.appendChild(z);
+      const i1 = el('i', 's'); i1.style.left = Math.min(sc(0), sc(v)) + '%'; i1.style.width = Math.abs(sc(v) - sc(0)) + '%'; i1.style.background = v >= 0 ? 'var(--color-ok)' : 'var(--color-bad)'; bars.appendChild(i1);
+      if (w != null) { const i2 = el('i', 'b'); i2.style.left = Math.min(sc(0), sc(w)) + '%'; i2.style.width = Math.abs(sc(w) - sc(0)) + '%'; bars.appendChild(i2); }
+      row.appendChild(bars);
+      const lab = el('span'); lab.appendChild(qsMark(el('b', tone(v), pct(v)), 'qs_periods', 'ticker=' + enc(window.rkSel) + '&year=' + r.year + '&period=Year')).setAttribute('data-field', 'return_pct');
+      lab.appendChild(el('small', null, 'SPY ' + (w == null ? '—' : pct(w)))); row.appendChild(lab);
+      box.appendChild(row);
+    }
+    box.appendChild(el('p', 'sr-help', (String(a[0].year)) + ' is a part year: the data starts in ' + MONTHS[(+parseDay((rkRows().find((x) => x.ticker === window.rkSel) || {}).start || '2023-12-01').getUTCMonth())] + '. Grey bars: SPY.'));
+  });
+  dash.draw('qs-dd', (tb) => {
+    tb.replaceChildren(); const d = dash.data('qs_drawdowns'); if (d.status !== 'ok') return;
+    for (const r of d.data.filter((x) => x.ticker === window.rkSel)) {
+      const tr = el('tr'); tr.setAttribute('data-key', enc(r.ticker) + ',' + enc(r.start));
+      for (const v of [shortD(r.start) + ' ' + r.start.slice(0, 4), shortD(r.bottom) + ' ' + r.bottom.slice(0, 4), r.end ? shortD(r.end) + ' ' + r.end.slice(0, 4) : 'not yet', pct(+r.depth_pct), String(r.days)]) tr.appendChild(el('td', null, v));
+      tr.children[3].className = 'sr-down'; tb.appendChild(tr);
+    }
+  });
+  dash.draw('qs-sharpe', (box) => {
+    box.textContent = ''; const d = dash.data('risk_rolling'); if (d.status !== 'ok') { box.textContent = '—'; return; }
+    const ser = (tk) => d.data.filter((r) => r.ticker === tk && r.sharpe_6m !== '' && r.sharpe_6m != null).map((r) => ({ t: parseDay(r.date), v: +r.sharpe_6m }));
+    const a = ser(window.rkSel), b = ser('SPY'); if (!a.length) { box.textContent = 'Not enough history yet.'; return; }
+    const W = box.clientWidth, H = box.clientHeight, mg = { top: 10, right: 54, bottom: 26, left: 36 };
+    const x = d3.scaleUtc().domain(d3.extent(a, (r) => r.t)).range([mg.left, W - mg.right]);
+    const y = d3.scaleLinear().domain(d3.extent([...a, ...b.filter((r) => r.t >= a[0].t)].map((r) => r.v).concat([0]))).nice().range([H - mg.bottom, mg.top]);
+    const svg = d3.select(box).append('svg').attr('role', 'img').attr('aria-label', 'Rolling six-month Sharpe ratio of ' + window.rkSel + ' and SPY.');
+    rkAxis(svg, x, y, W, H, mg, (v) => v);
+    svg.append('line').attr('x1', mg.left).attr('x2', W - mg.right).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--color-fg)').style('stroke-opacity', 0.4);
+    const line = d3.line().x((r) => x(r.t)).y((r) => y(r.v));
+    svg.append('path').datum(b.filter((r) => r.t >= a[0].t)).attr('d', line).style('fill', 'none').style('stroke', 'var(--cds-chart-reference)').style('stroke-width', 1.5).style('stroke-dasharray', '4 3');
+    svg.append('path').datum(a).attr('d', line).style('fill', 'none').style('stroke', dash.colors[0]).style('stroke-width', 2);
+    const last = a[a.length - 1]; rkEnd(svg, x, (v) => y(v), { t: last.t, v: last.v }, 'v', last.v.toFixed(2), dash.colors[0], W);
+  });
+  dash.draw('qs-hist', (box) => {
+    box.textContent = ''; const rets = (tk) => { const s = rkSeries(tk); return s ? s.slice(1).map((r, i) => (r.close / s[i].close - 1) * 100) : []; };
+    const a = rets(window.rkSel), b = rets('SPY'); if (!a.length) { box.textContent = '—'; return; }
+    const W = box.clientWidth, H = box.clientHeight, mg = { top: 8, right: 10, bottom: 26, left: 36 };
+    const lim = Math.min(20, Math.ceil(d3.quantile(a.map(Math.abs).sort(d3.ascending), 0.995)));
+    const bins = d3.bin().domain([-lim, lim]).thresholds(d3.range(-lim, lim + 0.001, lim / 20));
+    const ha = bins(a.filter((v) => Math.abs(v) <= lim)), hb = bins(b.filter((v) => Math.abs(v) <= lim));
+    const x = d3.scaleLinear().domain([-lim, lim]).range([mg.left, W - mg.right]);
+    const y = d3.scaleLinear().domain([0, d3.max([...ha, ...hb], (h) => h.length / (h === ha[0] ? 1 : 1))]).nice().range([H - mg.bottom, mg.top]);
+    const svg = d3.select(box).append('svg').attr('role', 'img').attr('aria-label', 'Histogram of daily returns for ' + window.rkSel + ' compared with SPY.');
+    svg.append('g').attr('transform', `translate(0,${H - mg.bottom})`).call(d3.axisBottom(x).ticks(W < 500 ? 5 : 9).tickFormat((v) => v + '%').tickSizeOuter(0));
+    svg.append('g').attr('transform', `translate(${mg.left},0)`).call(d3.axisLeft(y).ticks(3).tickSize(-(W - mg.left - mg.right)));
+    svg.append('g').selectAll('rect').data(ha).join('rect').attr('x', (h) => x(h.x0) + 0.5).attr('width', (h) => Math.max(0, x(h.x1) - x(h.x0) - 1)).attr('y', (h) => y(h.length)).attr('height', (h) => y(0) - y(h.length)).style('fill', (h) => h.x0 >= 0 ? 'var(--color-ok)' : 'var(--color-bad)').style('opacity', 0.75);
+    svg.append('path').datum(hb).attr('d', d3.line().curve(d3.curveStepAfter).x((h) => x(h.x0)).y((h) => y(h.length))).style('fill', 'none').style('stroke', 'var(--color-fg)').style('stroke-width', 1.2).style('stroke-dasharray', '3 2');
+    svg.append('text').attr('x', W - mg.right).attr('y', mg.top + 10).attr('text-anchor', 'end').style('font-size', '12px').style('fill', 'var(--cds-text-secondary)').text('Dashed outline: SPY');
   });
 
   // ---- World market map ----
