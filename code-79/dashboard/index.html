@@ -108,6 +108,22 @@
 .sr-cr .sr-cbar { grid-column: 2 / -1; display: flex; align-items: center; gap: 8px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
 .sr-cbar i { display: block; height: 5px; border-radius: 3px; background: var(--cds-chart-muted); min-width: 2px; }
 .sr-cbar i.lead { background: currentColor; }
+.sr-bt { margin-top: var(--cds-gap-md); }
+.sr-btgrid { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: var(--cds-gap-lg); align-items: start; }
+.sr-btctl { display: grid; gap: 6px; }
+.sr-btctl label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.sr-btctl output { color: var(--color-fg); font-variant-numeric: tabular-nums; font-weight: var(--cds-font-weight-medium); }
+.sr-btctl input[type=range] { width: 100%; min-height: 28px; accent-color: var(--color-fg); }
+.sr-btctl input[type=number] { font: inherit; font-size: 16px; width: 100%; padding: 8px 10px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg); }
+.sr-btchart { position: relative; height: 280px; }
+.sr-btchart svg { display: block; width: 100%; height: 100%; }
+.sr-btchart .tick text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); }
+.sr-btchart .tick line { stroke: var(--cds-chart-grid); }
+.sr-btchart .domain { stroke: var(--cds-chart-axis); }
+.sr-formula { margin-top: var(--cds-gap-md); padding: 10px 12px; border-radius: var(--cds-radius); background: color-mix(in srgb, var(--color-fg) 5%, transparent); font-variant-numeric: tabular-nums; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.sr-formula p { margin: 0; }
+.sr-formula .sr-help { margin: 0; }
+@media (max-width: 720px) { .sr-btgrid { grid-template-columns: minmax(0, 1fr); } }
 .sr-tag { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--color-border-line); color: var(--color-fg-muted); margin-left: 4px; }
 .sr-ixgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--cds-gap-md); margin-top: var(--cds-gap-md); }
 .sr-ix { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-md, 12px); display: grid; gap: 8px; align-content: start; min-width: 0; }
@@ -215,6 +231,29 @@
         <h3 class="sr-h3">Most traded in the last 24 hours</h3>
         <ol class="sr-list" data-draw="crypto-vol" data-source="crypto"></ol>
       </div>
+    </div>
+    <div class="sr-cbox sr-bt" id="btc-tree">
+      <div class="sr-head">
+        <h3 class="sr-h3">BTC price tree: where could Bitcoin end up?</h3>
+        <button type="button" class="sr-more" id="bt-reset">Reset</button>
+      </div>
+      <p class="sr-take" id="bt-headline">In <b data-draw="bt-n">—</b> days the model gives Bitcoin a <b data-draw="bt-prob">—</b> chance of ending above <b data-draw="bt-kshow">—</b>.</p>
+      <div class="sr-btgrid">
+        <div class="sr-btctl">
+          <label for="bt-days">Days ahead (n) <output data-draw="bt-days-out">—</output></label>
+          <input type="range" id="bt-days" min="1" max="90" step="1" value="30">
+          <label for="bt-ref">Reference price, $</label>
+          <input type="number" id="bt-ref" min="1" step="100" inputmode="decimal">
+          <label for="bt-p">Chance of an up day (p) <output data-draw="bt-p-out">—</output></label>
+          <input type="range" id="bt-p" min="0.30" max="0.70" step="0.01" value="0.50">
+          <label for="bt-sig">Daily move size (σ), % <output data-draw="bt-sig-out">—</output></label>
+          <input type="range" id="bt-sig" min="0.5" max="6" step="0.05">
+          <p class="sr-help">Start price S₀ is Bitcoin now: <b data-draw="bt-s0" data-source="crypto" data-field="price" data-where="symbol=BTC">—</b>. σ starts at Bitcoin’s real daily swing over the last 90 days, <b data-draw="bt-sig90" data-source="btc_stats" data-field="sigma_daily_pct" data-row="0">—</b>, and it rose on <b data-draw="bt-up90" data-source="btc_stats" data-field="up_share_pct" data-row="0">—</b> of those days.</p>
+        </div>
+        <div class="sr-btchart" data-draw="bt-chart" data-source="crypto btc_stats"></div>
+      </div>
+      <div class="sr-formula" data-draw="bt-formula"></div>
+      <p class="sr-note">Each day Bitcoin is assumed to go up by u = e<sup>σ</sup> or down by d = 1/u, with chance p of going up. After n days, k up days give the price Sₙ, and adding up the chances of every k that ends above the reference gives P(Up). Bars show each possible ending price; their height is its chance. A teaching model with fixed daily moves, not a forecast: real prices jump, trend and change volatility.</p>
     </div>
     <p class="sr-note" id="crypto-note">Market value is price × coins in circulation. Trading volume is the dollar value bought and sold across exchanges in 24 hours, ranked among the 100 largest coins. Stablecoins (such as USDT and USDC) are pegged to $1 and used for trading, which is why they rank high by volume. Data from CoinGecko; a saved snapshot, so ask Claude to refresh it. Crypto is very volatile: education only, not financial advice.</p>
   </section>
@@ -608,6 +647,100 @@
     });
   };
   dash.draw('crypto-cap', cryptoList('market_cap', 'Value'));
+
+  dash.calc('btc_stats', {
+    title: 'Bitcoin daily swing, last 90 days',
+    description: 'Standard deviation of Bitcoin’s daily log returns (σ) and the share of days it closed higher, from its daily closing prices.',
+    inputs: ['btc_history'],
+    fn: (history) => {
+      const c = history.map((r) => +r.close).filter((v) => v > 0);
+      const r = c.slice(1).map((v, i) => Math.log(v / c[i]));
+      if (r.length < 2) return [];
+      const m = d3.mean(r);
+      const sd = Math.sqrt(d3.sum(r, (x) => (x - m) ** 2) / r.length);
+      return [{ days: r.length, sigma_daily_pct: +(sd * 100).toFixed(2), up_share_pct: +(r.filter((x) => x > 0).length / r.length * 100).toFixed(1) }];
+    }
+  });
+  window.bt = window.bt || { n: 30, K: null, p: 0.5, sig: null };
+  const btS0 = () => { const b = btc(); return b ? +b.price : null; };
+  const btStat = () => { const d = dash.data('btc_stats'); return d.status === 'ok' && d.data && d.data[0] ? d.data[0] : null; };
+  const btSig = () => window.bt.sig != null ? window.bt.sig : (btStat() ? btStat().sigma_daily_pct : 2);
+  const lnC = (n, k) => { let s = 0; for (let i = 1; i <= k; i++) s += Math.log((n - k + i) / i); return s; };
+  const btModel = () => {
+    const S0 = btS0(); if (!S0) return null;
+    const n = window.bt.n, p = window.bt.p, sig = btSig() / 100, K = window.bt.K != null ? window.bt.K : S0;
+    const u = Math.exp(sig), d = 1 / u;
+    const nodes = d3.range(n + 1).map((k) => {
+      const price = S0 * u ** k * d ** (n - k);
+      const prob = Math.exp(lnC(n, k) + (p > 0 ? k * Math.log(p) : (k ? -Infinity : 0)) + (p < 1 ? (n - k) * Math.log(1 - p) : (n - k ? -Infinity : 0)));
+      return { k, price, prob, above: price > K };
+    });
+    const kStar = (nodes.find((x) => x.above) || { k: null }).k;
+    return { S0, n, p, sig, K, u, d, nodes, kStar, pUp: d3.sum(nodes.filter((x) => x.above), (x) => x.prob), mean: d3.sum(nodes, (x) => x.price * x.prob) };
+  };
+  const usd0 = d3.format('$,.0f');
+  const btRedraw = () => { for (const n of ['bt-n', 'bt-prob', 'bt-kshow', 'bt-days-out', 'bt-p-out', 'bt-sig-out', 'bt-chart', 'bt-formula']) dash.draw(n); };
+  const btSync = () => {
+    for (const e of document.querySelectorAll('#bt-days')) e.value = window.bt.n;
+    for (const e of document.querySelectorAll('#bt-p')) e.value = window.bt.p;
+    for (const e of document.querySelectorAll('#bt-sig')) e.value = btSig();
+    for (const e of document.querySelectorAll('#bt-ref')) { const S0 = btS0(); e.value = window.bt.K != null ? window.bt.K : (S0 ? Math.round(S0) : ''); }
+  };
+  for (const e of document.querySelectorAll('#bt-days')) e.addEventListener('input', () => { window.bt.n = +e.value; btRedraw(); });
+  for (const e of document.querySelectorAll('#bt-p')) e.addEventListener('input', () => { window.bt.p = +e.value; btRedraw(); });
+  for (const e of document.querySelectorAll('#bt-sig')) e.addEventListener('input', () => { window.bt.sig = +e.value; btRedraw(); });
+  for (const e of document.querySelectorAll('#bt-ref')) e.addEventListener('input', () => { const v = parseFloat(e.value); window.bt.K = v > 0 ? v : null; btRedraw(); });
+  for (const e of document.querySelectorAll('#bt-reset')) e.addEventListener('click', () => { window.bt = { n: 30, K: null, p: 0.5, sig: null }; btSync(); btRedraw(); });
+  dash.onData(() => btSync());
+  dash.draw('bt-s0', (e) => { const s = btS0(); e.textContent = s ? usd0(s) : '—'; });
+  dash.draw('bt-sig90', (e) => { const s = btStat(); e.textContent = s ? s.sigma_daily_pct.toFixed(2) + '%' : '—'; });
+  dash.draw('bt-up90', (e) => { const s = btStat(); e.textContent = s ? s.up_share_pct.toFixed(0) + '%' : '—'; });
+  dash.draw('bt-n', (e) => { e.textContent = String(window.bt.n); });
+  dash.draw('bt-days-out', (e) => { e.textContent = String(window.bt.n); });
+  dash.draw('bt-p-out', (e) => { e.textContent = window.bt.p.toFixed(2); });
+  dash.draw('bt-sig-out', (e) => { e.textContent = btSig().toFixed(2) + '%'; });
+  dash.draw('bt-kshow', (e) => { const m = btModel(); e.textContent = m ? usd0(m.K) + (window.bt.K == null ? ' (today’s price)' : '') : '—'; });
+  dash.draw('bt-prob', (e) => { const m = btModel(); e.classList.remove('sr-up', 'sr-down'); e.textContent = m ? (m.pUp * 100).toFixed(1) + '%' : '—'; if (m) e.classList.add(m.pUp >= 0.5 ? 'sr-up' : 'sr-down'); });
+  dash.draw('bt-formula', (box) => {
+    const m = btModel();
+    box.replaceChildren();
+    if (!m) { box.appendChild(el('p', 'sr-empty', 'Waiting for Bitcoin’s price.')); return; }
+    const f = (x, dp = 4) => x.toFixed(dp);
+    box.appendChild(el('p', null, 'Sₙ = S₀ × uᵏ × dⁿ⁻ᵏ = ' + usd0(m.S0) + ' × ' + f(m.u) + 'ᵏ × ' + f(m.d) + '^(' + m.n + '−k)'));
+    box.appendChild(el('p', 'sr-help', 'Range after ' + m.n + ' days: ' + usd0(m.nodes[0].price) + ' (no up days) to ' + usd0(m.nodes[m.n].price) + ' (all up days). Average outcome ' + usd0(m.mean) + '.'));
+    box.appendChild(el('p', null, 'P(Up) = Σ C(n,k) × pᵏ × (1−p)ⁿ⁻ᵏ for k ≥ ' + (m.kStar == null ? '—' : m.kStar) + ' = ' + (m.pUp * 100).toFixed(1) + '%'));
+    box.appendChild(el('p', 'sr-help', m.kStar == null ? 'No path ends above the reference.' : 'Bitcoin needs at least ' + m.kStar + ' up days out of ' + m.n + ' to finish above ' + usd0(m.K) + ', with p = ' + m.p.toFixed(2) + '.'));
+  });
+  dash.draw('bt-chart', (box) => {
+    const m = btModel();
+    box.textContent = '';
+    if (!m) { box.textContent = '—'; return; }
+    const W = box.clientWidth, H = box.clientHeight, mg = { top: 10, right: 10, bottom: 28, left: 44 };
+    const nodes = m.nodes.filter((x) => x.prob > 1e-5);
+    const x = d3.scaleBand().domain(nodes.map((x) => x.k)).range([mg.left, W - mg.right]).paddingInner(0.15);
+    const y = d3.scaleLinear().domain([0, d3.max(nodes, (x) => x.prob)]).nice().range([H - mg.bottom, mg.top]);
+    const svg = d3.select(box).append('svg').attr('role', 'img').attr('aria-label', 'Chance of each possible Bitcoin price after ' + m.n + ' days; ' + (m.pUp * 100).toFixed(1) + '% of the chance lies above ' + usd0(m.K) + '.');
+    svg.append('g').attr('transform', `translate(${mg.left},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - mg.left - mg.right)).tickFormat(d3.format('.0%'))).call((g) => g.select('.domain').remove());
+    const every = Math.max(1, Math.ceil(nodes.length / Math.max(2, Math.floor((W - mg.left) / 70))));
+    svg.append('g').attr('transform', `translate(0,${H - mg.bottom})`).call(d3.axisBottom(x).tickValues(nodes.filter((_, i) => i % every === 0).map((x) => x.k)).tickFormat((k) => d3.format('$.3~s')(m.S0 * m.u ** k * m.d ** (m.n - k)).replace('G', 'B')).tickSizeOuter(0));
+    svg.append('g').selectAll('rect').data(nodes).join('rect').attr('x', (d) => x(d.k)).attr('width', x.bandwidth()).attr('y', (d) => y(d.prob)).attr('height', (d) => y(0) - y(d.prob))
+      .style('fill', (d) => d.above ? 'var(--color-ok)' : 'var(--color-bad)').style('opacity', 0.8);
+    const tip = d3.select(box).append('div').attr('class', 'sr-tip').style('display', 'none');
+    const show = (ev) => {
+      const [px] = d3.pointer(ev, box);
+      const i = Math.max(0, Math.min(nodes.length - 1, Math.floor((px - mg.left) / x.step())));
+      const d = nodes[i];
+      tip.style('display', null).html('');
+      tip.append('strong').text(usd0(d.price));
+      const dl = tip.append('dl');
+      const add = (k, v) => { dl.append('dt').text(k); dl.append('dd').text(v); };
+      add('Up days k', d.k + ' of ' + m.n); add('Chance', (d.prob * 100).toFixed(2) + '%'); add('vs reference', d.above ? 'above' : 'not above');
+      const tw = tip.node().offsetWidth, cx = x(d.k) + x.bandwidth() / 2;
+      tip.style('left', Math.max(0, cx + 12 + tw > W ? cx - 12 - tw : cx + 12) + 'px').style('top', mg.top + 'px');
+    };
+    svg.append('rect').attr('x', mg.left).attr('y', mg.top).attr('width', W - mg.left - mg.right).attr('height', H - mg.top - mg.bottom).style('fill', 'transparent')
+      .on('pointermove', show).on('pointerdown', show).on('pointerleave', () => tip.style('display', 'none'));
+  });
   dash.draw('crypto-vol', cryptoList('volume_24h', 'Traded'));
   dash.draw('gainers', moverList('gainer'));
   dash.draw('losers', moverList('loser'));
