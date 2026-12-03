@@ -15,6 +15,7 @@ Lives in `code-79/dashboard/`. Run commands from `code-79/`. Files used to refre
 - `fetch_world_map.py OUT_DIR`: world map markets and companies (about 4 minutes).
 - `fetch_ai_names.py OUT_DIR [YEARS]`: 3 years of daily bars for the AI names and index funds, plus US breadth.
 - `refresh_crypto.py OUT_DIR`: CoinGecko top 100 and Bitcoin's 90-day closes.
+- `fetch_us_market.py OUT_DIR MAP_COMPANIES_JSON`: S&P 500 close, US breadth, biggest movers and the 10 largest US companies.
 
 ## Risk analytics (QuantStats + gs-quant)
 

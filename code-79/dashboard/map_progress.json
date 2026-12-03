@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-02T07:00:00Z",
+ "updated": "2026-12-03T01:05:00Z",
  "markets_loaded": [
   "United States",
   "Canada",
@@ -20,9 +20,14 @@
  "correlation_built": false,
  "page_section_built": true,
  "notes": [
+  "3 Dec: daily refresh ran all free steps (map, AI names, QuantStats, crypto) plus 2 TradingAgents runs (MSFT, AAPL) without exhausting credits. The US market section now comes from Tauric's movers data via dashboard/fetch_us_market.py (free), not web search.",
   "2 Dec: the map and the value box are built from Tauric's DATA API directly with dashboard/fetch_world_map.py (no AI credits, about 4 minutes). Re-run it daily and upload map_markets.json and map_companies.json.",
   "Tauric covers US-listed shares only (ADRs for foreign companies) and index levels for 16 markets; no Thailand (SET50) or Taiwan (TAIEX) index, no OTC ADRs, no Samsung/Tencent.",
   "Still missing: revenue segments (income streams) per company; needs TradingAgents (AI credits) or filings via the data API.",
   "Never ask TradingAgents for several markets in one run: it hit 60 requests/minute and burned a day's AI credits on 2 Dec."
+ ],
+ "still_pending": [
+  "income streams (revenue segments) per map company: needs TradingAgents credits",
+  "correlation heatmap"
  ]
 }

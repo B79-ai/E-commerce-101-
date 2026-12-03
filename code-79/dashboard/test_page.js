@@ -18,5 +18,5 @@ await p.addScriptTag({content:html.match(/<script>([\s\S]*)<\/script>/)[1]});
 await p.evaluate(()=>dash.run()); if(w===800){await p.click('[data-reg=Asia]');} await p.evaluate(()=>{window.srPick&&0;}); await p.evaluate(()=>{window.wmSel='gb:HSBC';dash.draw('wm-detail');dash.draw('wm-map');});
 
 console.log(w,'scrollW',await p.evaluate(()=>document.documentElement.scrollWidth));
-await p.screenshot({path:S+'/harness/st'+w+'.png',fullPage:true});await (await p.$('#qs-report')).screenshot({path:S+'/harness/wi'+w+'.png'});}
+await p.screenshot({path:S+'/harness/st'+w+'.png',fullPage:true});await (await p.$('#market')).screenshot({path:S+'/harness/wi'+w+'.png'});}
 await b.close();})();

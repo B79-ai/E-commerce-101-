@@ -101,7 +101,7 @@ def clean_name(n):
     """'TOYOTA MOTOR CORP/' -> 'Toyota Motor Corp'; 'BROOKFIELD Corp /ON' -> 'Brookfield Corp'."""
     import re
     n = re.sub(r'\s*/\s*[A-Za-z]{0,3}\s*$', '', n).strip()
-    n = ' '.join(w if w.upper() in KEEP_UPPER or not (w.isupper() and len(w) > 2) else w.capitalize() for w in n.split())
+    n = ' '.join(w if w.upper() in KEEP_UPPER or not (w.isupper() and len(w) > 1) else w.capitalize() for w in n.split())
     for a, b in SPECIAL.items():
         n = n.replace(a, b)
     return n

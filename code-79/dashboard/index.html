@@ -282,7 +282,7 @@
 
   <section class="sr-card" id="market">
     <h2 class="sr-h2">US market on <span data-draw="mkt-date" class="dash-skeleton"></span></h2>
-    <p class="sr-take">The S&amp;P 500 closed at <b data-draw="mkt-close" data-source="market" data-field="close" data-row="0" class="dash-skeleton"></b>, <b data-draw="mkt-chg" data-source="market" data-field="change_pct" data-row="0" class="dash-skeleton"></b> on the day, led by tech stocks.</p>
+    <p class="sr-take">The S&amp;P 500 closed at <b data-draw="mkt-close" data-source="market" data-field="close" data-row="0" class="dash-skeleton"></b>, <b data-draw="mkt-chg" data-source="market" data-field="change_pct" data-row="0" class="dash-skeleton"></b> on the day. <b data-draw="mkt-rose" data-source="market" data-field="rose" data-row="0" class="dash-skeleton"></b> of <span data-draw="mkt-measured">—</span> large US companies rose and <b data-draw="mkt-fell" data-source="market" data-field="fell" data-row="0" class="dash-skeleton"></b> fell.</p>
     <div class="sr-mk">
       <div id="leaderboard">
         <div class="sr-head">
@@ -311,11 +311,11 @@
         <ul class="sr-list" data-draw="gainers" data-source="movers"></ul>
       </div>
       <div id="losers">
-        <h3 class="sr-h3">Biggest losers among large companies</h3>
+        <h3 class="sr-h3">Biggest losers</h3>
         <ul class="sr-list" data-draw="losers" data-source="movers"></ul>
       </div>
     </div>
-    <p class="sr-note" id="market-note">Gathered from news websites (CNBC, AP, Longbridge, StockTitan and company-ranking sites) on 1 Dec 2026, so figures are approximate. The sites disagree on company values, so ranges are shown, and places 9 and 10 could not be confirmed. Losers are from a list of US companies worth over $100 billion.</p>
+    <p class="sr-note" id="market-note">From Tauric's market data: winners and losers among about 1,100 large US companies, and company values for the largest US-listed companies. Refreshed every morning.</p>
   </section>
 
   <section class="sr-card sr-ai" id="ai-names">
@@ -700,6 +700,9 @@
   mtext('mkt-close', (m) => d3.format(',.2f')(+m.close));
   mtext('mkt-chg', (m) => pct(+m.change_pct), (m) => tone(+m.change_pct));
   mtext('mkt-date', (m) => fmtDay(parseDay(m.date)));
+  mtext('mkt-rose', (m) => m.rose == null ? '—' : d3.format(',')(m.rose));
+  mtext('mkt-fell', (m) => m.fell == null ? '—' : d3.format(',')(m.fell));
+  mtext('mkt-measured', (m) => m.measured == null ? '—' : d3.format(',')(m.measured));
   const onPage = (t) => stocks().some((s) => s.ticker === t);
   const openStock = (t) => { window.srPick(t); document.getElementById('overview')?.scrollIntoView({ behavior: 'smooth' }); };
 
