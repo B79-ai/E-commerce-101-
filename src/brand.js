@@ -7,3 +7,17 @@ export const MARK_PATHS = `<rect width="512" height="512" fill="${BRAND.orange}"
 /** The mark at any size (for HTML pages and reports). */
 export const markSvg = (px, radius = Math.round(px / 4)) =>
   `<svg width="${px}" height="${px}" viewBox="0 0 512 512" role="img" aria-label="Zak" style="display:block;flex-shrink:0;border-radius:${radius}px">${MARK_PATHS}</svg>`;
+
+/**
+ * A QR code (SVG) with the ZAK logo in the middle. Uses the highest error correction (H, up to 30% of the
+ * code can be covered) and covers only ~5% of it, so phones still read it reliably.
+ */
+export async function qrWithLogo(QRCode, text) {
+  const svg = await QRCode.toString(text, { type: 'svg', errorCorrectionLevel: 'H', margin: 0 });
+  const n = Number(/viewBox="0 0 (\d+) \d+"/.exec(svg)[1]);       // modules across
+  const logo = Math.round(n * 0.22); const pad = 1;
+  const at = (n - logo) / 2;
+  const overlay = `<rect x="${at - pad}" y="${at - pad}" width="${logo + 2 * pad}" height="${logo + 2 * pad}" fill="#FFFFFF"/>`
+    + `<svg x="${at}" y="${at}" width="${logo}" height="${logo}" viewBox="0 0 512 512">${MARK_PATHS}</svg>`;
+  return svg.replace(/<\/svg>\s*$/, `${overlay}</svg>`);
+}

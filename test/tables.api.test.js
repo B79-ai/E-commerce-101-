@@ -52,8 +52,9 @@ test('QR card is a real, scannable QR code holding the table link', async () => 
   assert.match(r.text, /^<svg/);
   assert.match(r.text, />T5</);
   assert.match(r.text, /Green Leaf Café/);
-  // The QR inside must be exactly what the qrcode library makes for this link.
-  const expected = await QRCode.toString(S.t5.qr_link, { type: 'svg', errorCorrectionLevel: 'M', margin: 0 });
+  // The QR inside must be exactly what the qrcode library makes for this link (high error correction: the logo sits on top).
+  const expected = await QRCode.toString(S.t5.qr_link, { type: 'svg', errorCorrectionLevel: 'H', margin: 0 });
+  assert.match(r.text, /aria-label="Zak"|viewBox="0 0 512 512"/, 'Zak logo in the middle');
   const pathOf = (svg) => svg.match(/<path[^>]*stroke="#000000"[^>]*d="([^"]+)"/)[1];
   assert.equal(pathOf(r.text), pathOf(expected));
   const sheet = await t.call('GET', '/api/merchant/tables/qr-cards', { token: S.owner });

@@ -12,7 +12,7 @@ import { adminAuth } from '../auth.js';
 import { randomToken } from '../security.js';
 import { str, id } from '../validate.js';
 import { logActivity } from '../control.js';
-import { markSvg } from '../brand.js';
+import { markSvg, qrWithLogo } from '../brand.js';
 
 const REPORT_NO = /^RPT-\d{4}-\d{4,}$/;
 const CODE_RE = /^[A-Za-z0-9_-]{16,40}$/;
@@ -88,7 +88,7 @@ export async function reportHtml(db, config, report) {
   const at = (x) => when(x, tz);
   const t = s.transaction; const m = s.merchant; const c = s.customer; const d = s.delivery;
   const cur = t.currency;
-  const qr = await QRCode.toString(verifyLink(config, report.verify_code), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' });
+  const qr = await qrWithLogo(QRCode, verifyLink(config, report.verify_code));
   const pics = [
     ['Shop owner', m.photos.owner_selfie], ['Owner ID card', m.photos.owner_id_card], ['Business licence', m.photos.license], ['Company registration', m.photos.registration],
     ['Delivery person', d?.photos.rider_selfie], ['Rider ID card', d?.photos.rider_id_card], ['Proof of delivery', d?.photos.proof_of_delivery], ['Cash received', d?.photos.cash],

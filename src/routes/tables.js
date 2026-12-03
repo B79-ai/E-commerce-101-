@@ -11,7 +11,7 @@ import { randomToken, sha256 } from '../security.js';
 import { str, int, oneOf, bool, id, paramId } from '../validate.js';
 import { merchantContext, need, ownerOnly, logActivity } from '../control.js';
 import { upsertCustomer } from './customer.js';
-import { MARK_PATHS } from '../brand.js';
+import { MARK_PATHS, qrWithLogo } from '../brand.js';
 
 const CODE_RE = /^[A-Za-z0-9_-]{8,40}$/;
 const newCode = () => randomToken(9);                       // 12 url-safe characters
@@ -23,7 +23,7 @@ export const tableLink = (config, code) => `https://t.me/${config.botUsername ||
 
 /** One printable card (SVG, 600 × 840): shop name, table name, QR code, short instruction. */
 export async function tableCardSvg(config, { shopName, label, area, code }) {
-  const qr = await QRCode.toString(tableLink(config, code), { type: 'svg', errorCorrectionLevel: 'M', margin: 0 });
+  const qr = await qrWithLogo(QRCode, tableLink(config, code));
   const inner = qr.replace('<svg ', '<svg x="130" y="262" width="340" height="340" ');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="840" viewBox="0 0 600 840" role="img" aria-label="QR code for table ${xml(label)}">
 <rect x="4" y="4" width="592" height="832" rx="36" fill="#FFFFFF" stroke="#111827" stroke-width="4"/>
