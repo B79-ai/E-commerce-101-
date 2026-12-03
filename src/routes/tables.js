@@ -11,6 +11,7 @@ import { randomToken, sha256 } from '../security.js';
 import { str, int, oneOf, bool, id, paramId } from '../validate.js';
 import { merchantContext, need, ownerOnly, logActivity } from '../control.js';
 import { upsertCustomer } from './customer.js';
+import { MARK_PATHS } from '../brand.js';
 
 const CODE_RE = /^[A-Za-z0-9_-]{8,40}$/;
 const newCode = () => randomToken(9);                       // 12 url-safe characters
@@ -32,7 +33,9 @@ ${area ? `<text x="300" y="216" text-anchor="middle" font-family="Inter, Arial, 
 ${inner}
 <text x="300" y="680" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="34" font-weight="700" fill="#111827">Scan to see the menu &amp; order</text>
 <text x="300" y="724" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="24" fill="#5B6270">Open with your phone camera or Telegram</text>
-<text x="300" y="790" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="18" fill="#9AA1AE">Table code ${xml(code)}</text>
+<svg x="40" y="762" width="44" height="44" viewBox="0 0 512 512">${MARK_PATHS}</svg>
+<text x="94" y="792" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="800" fill="#13233F">Zak</text>
+<text x="560" y="790" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="18" fill="#9AA1AE">Table code ${xml(code)}</text>
 </svg>`;
 }
 

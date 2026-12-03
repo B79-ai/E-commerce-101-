@@ -12,6 +12,7 @@ import { adminAuth } from '../auth.js';
 import { randomToken } from '../security.js';
 import { str, id } from '../validate.js';
 import { logActivity } from '../control.js';
+import { markSvg } from '../brand.js';
 
 const REPORT_NO = /^RPT-\d{4}-\d{4,}$/;
 const CODE_RE = /^[A-Za-z0-9_-]{16,40}$/;
@@ -49,7 +50,7 @@ function locationPlot(s) {
   const d = s.delivery || {};
   const pts = [
     { k: 'A', label: 'Shop', lat: s.merchant.latitude, lng: s.merchant.longitude, color: '#111827' },
-    { k: 'P', label: 'Pickup', lat: d.pickup_latitude, lng: d.pickup_longitude, color: '#C2410C' },
+    { k: 'P', label: 'Pickup', lat: d.pickup_latitude, lng: d.pickup_longitude, color: '#F26A1B' },
     { k: 'C', label: 'Address', lat: s.customer.latitude, lng: s.customer.longitude, color: '#2F6FDE' },
     { k: 'B', label: 'Delivered', lat: d.delivered_latitude, lng: d.delivered_longitude, color: '#047857' },
   ].filter((p) => p.lat != null && p.lng != null).map((p) => ({ ...p, lat: Number(p.lat), lng: Number(p.lng) }));
@@ -65,7 +66,7 @@ function locationPlot(s) {
   const metres = (W / sc) * 111320;                      // degrees shown across the plot → metres
   const line = ['A', 'B'].map((k) => pts.find((p) => p.k === k)).filter(Boolean);
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="150" role="img" aria-label="Location plot" style="background:#EEF0F4;border-radius:4px">
-${line.length === 2 ? `<line x1="${pos(line[0])[0]}" y1="${pos(line[0])[1]}" x2="${pos(line[1])[0]}" y2="${pos(line[1])[1]}" stroke="#C2410C" stroke-width="2" stroke-dasharray="5 4"/>` : ''}
+${line.length === 2 ? `<line x1="${pos(line[0])[0]}" y1="${pos(line[0])[1]}" x2="${pos(line[1])[0]}" y2="${pos(line[1])[1]}" stroke="#F26A1B" stroke-width="2" stroke-dasharray="5 4"/>` : ''}
 ${(() => {                                   // points closer than 10 px share one marker, e.g. "A·P"
     const groups = [];
     for (const p of pts) {
@@ -148,6 +149,7 @@ footer { border-top: 1px solid #D4D7DE; padding-top: 1mm; font-size: 7px; color:
 ${report.revoked_at ? '.page::before { content: "REVOKED"; position: fixed; top: 40%; left: 20%; font-size: 90px; color: rgba(185,28,28,.18); transform: rotate(-25deg) }' : ''}
 </style></head><body><div class="page">
 <header style="display:flex;gap:4mm;align-items:flex-start;border-bottom:2px solid #111827;padding-bottom:2mm">
+${markSvg(38, 8)}
 <div style="flex:1"><div style="font-size:8.5px;font-weight:700;letter-spacing:.08em;color:#C2410C">${esc((config.appName || "Zak").toUpperCase())} · TRANSACTION REPORT · FOR AUTHORISED REVIEW</div><h1>${esc(m.name)} → ${esc(c.name)}</h1><div>${status}</div></div>
 <div class="grid" style="grid-template-columns:auto auto;gap:0 3mm">${row('Transaction no.', `<b>${esc(t.txn_no)}</b>`)}${row('Order no.', `#${esc(t.order_id)}`)}${row('Delivery no.', d ? `D-${esc(d.delivery_id)}` : '—')}${row('Report no.', `<b>${esc(report.report_no)}</b>`)}${row('Printed', at(report.created_at))}${row('Requested by', `${esc(report.authority_name)} · ${esc(report.case_reference)}`)}</div>
 <div style="width:20mm;text-align:center"><div style="width:20mm;height:20mm">${qr.replace('<svg ', '<svg width="100%" height="100%" ')}</div><div style="font-size:6.5px;color:#5B6270">Scan to check this report is genuine</div></div>

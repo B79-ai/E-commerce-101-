@@ -42,6 +42,8 @@ export function createApp({ pool, config, sendOtp }) {
     next();
   });
   app.use(express.json({ limit: '100kb' }));
+  // ZAK logo, app icon and colours for the mini app and the bot.
+  app.use('/assets', express.static(new URL('../public/assets', import.meta.url).pathname, { maxAge: '7d', index: false }));
 
   app.get('/health', ah(async (_req, res) => {
     await pool.query('SELECT 1');
