@@ -20,6 +20,7 @@
  "correlation_built": false,
  "page_section_built": true,
  "notes": [
+  "5 Dec: user asked to reduce token use. Daily refresh is now one script (daily_refresh.sh) plus uploads; no TradingAgents runs (fetch_stocks.py replaces them, same numbers); 6-hourly crypto task removed (crypto refreshes with the daily run); no per-day deletion of replaced assets.",
   "5 Dec: refresh ran late (session restarts). AAPL research refreshed; credits ran out before MSFT, which keeps 3 Dec research. Tomorrow MSFT first.",
   "4 Dec: the standalone QuantStats Reports artifact was deleted (not by Claude); the reports live inside Stock Research now, so it is no longer republished and the dashboard's links to it were removed. One TradingAgents stock run (MSFT) used 571k tokens and spent the day's AI credits; AAPL kept the previous day's research (merge old rows when a ticker fails).",
   "3 Dec: daily refresh ran all free steps (map, AI names, QuantStats, crypto) plus 2 TradingAgents runs (MSFT, AAPL) without exhausting credits. The US market section now comes from Tauric's movers data via dashboard/fetch_us_market.py (free), not web search.",
@@ -29,7 +30,7 @@
   "Never ask TradingAgents for several markets in one run: it hit 60 requests/minute and burned a day's AI credits on 2 Dec."
  ],
  "still_pending": [
-  "income streams (revenue segments) per map company: needs TradingAgents credits",
-  "correlation heatmap"
+  "income streams (revenue segments): would need AI, paused to save tokens",
+  "correlation heatmap: can be computed free from ai_bars if wanted"
  ]
 }

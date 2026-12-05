@@ -23,3 +23,11 @@ Set up once: `python3 -m venv <scratchpad>/qsenv && <scratchpad>/qsenv/bin/pip i
 Then `<scratchpad>/qsenv/bin/python code-79/dashboard/quant_analytics.py <ai_dir>/ai_bars.csv <quant_dir> --tearsheets`
 and `python3 -I code-79/dashboard/build_reports_page.py <quant_dir> <ai_dir> <reports_dir>`.
 Only `gs_quant.timeseries` is used (offline); nothing needs a Goldman Sachs Marquee login.
+
+## Daily refresh (lean, no AI credits)
+
+`bash code-79/dashboard/daily_refresh.sh <out_dir>` runs every free fetcher (world map, US market, MSFT/AAPL research,
+AI names, QuantStats/gs-quant analytics, crypto) and writes `<out_dir>/upload.txt` listing dataset id and file.
+Upload each file and update its dataset in one batch. TradingAgents (AI) is no longer used by the daily refresh:
+`fetch_stocks.py` gets the same analyst, valuation and news data straight from Tauric's data API.
+Replaced uploads are not deleted every day, to save steps; clean up old assets occasionally.
