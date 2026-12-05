@@ -1,5 +1,6 @@
 // Sign up / OTP (+ background GPS) / log in for merchants and delivery partners.
 import { Router } from 'express';
+import { LANGS } from '../i18n.js';
 import { withTx } from '../db.js';
 import { ah, bad, HttpError, forbidden, conflict } from '../errors.js';
 import { accountAuth, createSession } from '../auth.js';
@@ -31,7 +32,7 @@ async function issueOtp(db, accountId) {
 export async function publicAccount(db, accountId) {
   const { rows: [a] } = await db.query(
     `SELECT a.id, a.role, a.username, a.email, a.phone, a.full_name, a.address_text, a.status,
-            a.phone_verified_at, a.profile_photo_file_id, a.created_at,
+            a.phone_verified_at, a.profile_photo_file_id, a.language, a.created_at,
             m.id AS merchant_id, m.handle AS shop_handle, m.verification_status AS shop_verification_status,
             dp.id AS delivery_partner_id, dp.verification_status AS delivery_verification_status
        FROM accounts a
@@ -176,10 +177,11 @@ export function accountsRouter({ pool, config, sendOtp }) {
     const address = str(b, 'address_text', { max: 500 });
     const photo = await assertOwnFile(pool, id(b, 'profile_photo_file_id'), { accountId: req.account.id },
       ['profile_photo'], 'profile_photo_file_id');
+    const language = oneOf(b, 'language', LANGS);                 // English or Burmese
     await pool.query(
       `UPDATE accounts SET full_name = COALESCE($2, full_name), address_text = COALESCE($3, address_text),
-              profile_photo_file_id = COALESCE($4, profile_photo_file_id), updated_at = now() WHERE id = $1`,
-      [req.account.id, fullName, address, photo],
+              profile_photo_file_id = COALESCE($4, profile_photo_file_id), language = COALESCE($5, language), updated_at = now() WHERE id = $1`,
+      [req.account.id, fullName, address, photo, language],
     );
     res.json({ account: await publicAccount(pool, req.account.id) });
   }));

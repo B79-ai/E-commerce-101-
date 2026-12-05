@@ -54,7 +54,7 @@ export async function startApp() {
     await pool.end();
     await fs.rm(uploadDir, { recursive: true, force: true });
   }
-  return { call, otps, pool, config, close };
+  return { call, otps, pool, config, close, base };
 }
 
 /** Build Telegram Mini App initData signed with the test bot token. */

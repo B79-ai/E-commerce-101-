@@ -1,5 +1,6 @@
 import express from 'express';
 import { errorHandler, notFound, ah } from './errors.js';
+import { langMiddleware } from './i18n.js';
 import { makeCipher } from './security.js';
 import { accountsRouter } from './routes/accounts.js';
 import { merchantRouter } from './routes/merchant.js';
@@ -42,6 +43,12 @@ export function createApp({ pool, config, sendOtp }) {
     next();
   });
   app.use(express.json({ limit: '100kb' }));
+  app.use(langMiddleware);                                      // English or Burmese (X-Lang / Accept-Language / saved choice)
+  // Words for the mini app screens in each language: GET /api/i18n/en, /api/i18n/my
+  app.get('/api/i18n/:lang', (req, res) => {
+    if (!['en', 'my'].includes(req.params.lang)) return res.status(404).json({ error: 'Not found' });
+    res.set('Cache-Control', 'public, max-age=3600').sendFile(new URL(`../public/locales/${req.params.lang}.json`, import.meta.url).pathname);
+  });
   // ZAK logo, app icon and colours for the mini app and the bot.
   app.use('/assets', express.static(new URL('../public/assets', import.meta.url).pathname, { maxAge: '7d', index: false }));
 

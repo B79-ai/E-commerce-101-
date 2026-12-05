@@ -1,5 +1,6 @@
 // Customer API (Telegram Mini App): browse/search a shop, saved details & addresses, place orders, returns.
 import { Router } from 'express';
+import { LANGS } from '../i18n.js';
 import { withTx, notify, stockReason } from '../db.js';
 import { ah, bad, conflict, notFound } from '../errors.js';
 import { customerAuth } from '../auth.js';
@@ -110,6 +111,15 @@ export function customerRouter({ pool, config }) {
       phoneSource: oneOf(b, 'phone_source', ['telegram', 'typed'], { def: 'typed' }),
     });
     res.json(await profile(pool, c));
+  }));
+
+  // English or Burmese for this customer (bot messages and the mini app). Saved even before the first order.
+  r.put('/me/language', auth, ah(async (req, res) => {
+    const language = oneOf(req.body || {}, 'language', LANGS, { required: true });
+    const c = (await findCustomer(pool, req.tgUser)) ?? await upsertCustomer(pool, req.tgUser, {
+      fullName: [req.tgUser.first_name, req.tgUser.last_name].filter(Boolean).join(' ').slice(0, 120) || 'Customer' });
+    await pool.query('UPDATE customers SET language = $2, updated_at = now() WHERE id = $1', [c.id, language]);
+    res.json({ language });
   }));
 
   r.delete('/me', auth, ah(async (req, res) => {

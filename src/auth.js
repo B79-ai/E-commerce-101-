@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { HttpError, forbidden } from './errors.js';
 import { sha256, randomToken, safeEqual } from './security.js';
+import { refineLang } from './i18n.js';
 
 // ───────────── Customers: Telegram Mini App initData ─────────────
 // https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
@@ -36,6 +37,7 @@ export function customerAuth(config) {
     const user = m && verifyInitData(m[1], config.botToken, config.initDataMaxAgeSec);
     if (!user) return next(new HttpError(401, 'Open the shop from Telegram to continue'));
     req.tgUser = user;
+    refineLang(req, null, user.language_code);   // the mini app sends X-Lang with the customer's saved choice
     next();
   };
 }
@@ -58,7 +60,7 @@ export function accountAuth(pool, roles) {
       if (!m) throw new HttpError(401, 'Please log in');
       const tokenHash = sha256(m[1]);
       const { rows: [acc] } = await pool.query(
-        `SELECT a.id, a.role, a.username, a.full_name, a.phone, a.status, a.phone_verified_at
+        `SELECT a.id, a.role, a.username, a.full_name, a.phone, a.status, a.phone_verified_at, a.language
            FROM sessions s JOIN accounts a ON a.id = s.account_id
           WHERE s.token_hash = $1 AND s.expires_at > now()`,
         [tokenHash],
@@ -69,6 +71,7 @@ export function accountAuth(pool, roles) {
       if (roles && !roles.includes(acc.role)) throw forbidden(`Only ${roles.join(' / ')} accounts can do this`);
       req.account = acc;
       req.sessionHash = tokenHash;
+      refineLang(req, acc.language);
       next();
     } catch (err) {
       next(err);

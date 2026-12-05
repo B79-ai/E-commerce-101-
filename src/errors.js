@@ -1,3 +1,5 @@
+import { errorText } from './i18n.js';
+
 export class HttpError extends Error {
   constructor(status, message, extra) {
     super(message);
@@ -28,6 +30,11 @@ const UNIQUE_MESSAGES = {
 };
 
 export function errorHandler(err, req, res, _next) {
+  // Messages in the person's language (English or Burmese); error_en is always English for logs and support.
+  const lang = req.lang || 'en';
+  const json0 = res.json.bind(res);
+  res.json = (body) => json0(body && typeof body.error === 'string' && lang !== 'en'
+    ? { ...body, error: errorText(body.error, lang), error_en: body.error } : body);
   if (err instanceof HttpError) {
     return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
   }

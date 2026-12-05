@@ -2068,3 +2068,26 @@ CREATE OR REPLACE VIEW transaction_feed AS
          CASE WHEN s.payment_method = 'credit' AND s.credit_settled_at IS NULL THEN 'processing' ELSE 'done' END,
          CASE WHEN s.payment_method = 'credit' AND s.credit_settled_at IS NULL THEN NULL ELSE 'completed' END
     FROM offline_sales s;
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- v12 · Two base languages: English (en) and Burmese (my, Myanmar Unicode).
+-- Each person's choice is saved; NULL means "not chosen yet" (customers then follow Telegram's language).
+-- Every bot message is stamped with the language to send it in.
+-- ═════════════════════════════════════════════════════════════════════════════
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS language TEXT CHECK (language IN ('en', 'my'));
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS language TEXT CHECK (language IN ('en', 'my'));
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS lang TEXT NOT NULL DEFAULT 'en' CHECK (lang IN ('en', 'my'));
+
+CREATE OR REPLACE FUNCTION person_language(acc BIGINT, cust BIGINT) RETURNS TEXT LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(
+    (SELECT language FROM accounts WHERE id = acc),
+    (SELECT COALESCE(c.language, CASE WHEN lower(c.language_code) LIKE 'my%' THEN 'my' END) FROM customers c WHERE c.id = cust),
+    'en') $$;
+
+CREATE OR REPLACE FUNCTION notifications_lang() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.lang := person_language(NEW.account_id, NEW.customer_id);
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS notifications_lang ON notifications;
+CREATE TRIGGER notifications_lang BEFORE INSERT ON notifications FOR EACH ROW EXECUTE FUNCTION notifications_lang();
