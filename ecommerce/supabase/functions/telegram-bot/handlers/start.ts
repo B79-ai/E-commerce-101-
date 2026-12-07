@@ -11,6 +11,7 @@ export const start: Handler = {
     await ctx.clearSession();
     const shop = await shopOf(ctx.user.id);
     const name = esc(ctx.user.first_name ?? "there");
+    const appUrlLine = config.miniAppUrl() ? "Tap <b>Open ZAK</b> to shop." : "The ZAK shop opens soon.";
 
     const lines = shop
       ? [
@@ -22,10 +23,11 @@ export const start: Handler = {
       : [
         `Hi ${name}, welcome to <b>ZAK</b>.`,
         "",
-        "Tap <b>Open ZAK</b> to shop.",
+        appUrlLine,
         "Want to sell? Send /sell to open your shop in one minute.",
       ];
 
-    await tg.sendMessage(ctx.chatId, lines.join("\n"), kb.row(kb.openApp("Open ZAK", config.miniAppUrl())));
+    const appUrl = config.miniAppUrl();
+    await tg.sendMessage(ctx.chatId, lines.join("\n"), appUrl ? kb.row(kb.openApp("Open ZAK", appUrl)) : undefined);
   },
 };

@@ -32,7 +32,31 @@ New order in database ──► notify-order ──► Telegram message to the m
 | `CLAUDE.md` | Rules for Claude Code when adding features later |
 | `brand/` | ZAK logo, app icon, colors and numerology rules (`brand/BRAND.md`, `brand/zak-theme.css`) |
 
-## Setup (about 30 minutes, one time)
+## Easiest setup: one click from GitHub (about 15 minutes)
+
+You only create the accounts and paste four values. GitHub does the rest.
+
+1. **Supabase:** go to supabase.com, create a project (choose the Singapore region, and write down the **database password**). Then copy:
+   - the **project id**: the part after `/project/` in the dashboard address,
+   - an **access token**: your avatar → Account → Access Tokens → Generate.
+2. **Telegram:** in @BotFather send `/newbot`, choose a name and a username ending in `bot`, and copy the **bot token**. Send `/setuserpic` and upload `brand/zak-app-icon-512.png`.
+3. **GitHub:** this repository → Settings → Secrets and variables → Actions → **New repository secret**, four times:
+
+   | Name | Value |
+   |---|---|
+   | `SUPABASE_ACCESS_TOKEN` | the access token |
+   | `SUPABASE_PROJECT_REF` | the project id |
+   | `SUPABASE_DB_PASSWORD` | the database password |
+   | `TELEGRAM_BOT_TOKEN` | the bot token |
+
+4. **Run it:** Actions tab → **ZAK deploy** → **Run workflow**. Leave the mini app address empty until your app is online. After about 2 minutes it shows ✅ and a link to your bot.
+5. **Order alerts (once, in Supabase):** Database → Webhooks → Create a new hook → table `orders`, event **Insert**, type **Supabase Edge Functions**, function `notify-order`, and turn on **Add auth header with service key**.
+
+Send `/start` to your bot, then `/sell`, then a product photo. When the mini app is online on Vercel, run **ZAK deploy** again with its address, and the bot gets an **Open ZAK** button.
+
+The steps below do the same thing by hand, if you prefer.
+
+## Manual setup (about 30 minutes, one time)
 
 You need: a Supabase project, a Vercel account, the [Supabase CLI](https://supabase.com/docs/guides/cli), and your bot token from @BotFather. Create every account with **your own email**.
 
@@ -49,7 +73,6 @@ You need: a Supabase project, a Vercel account, the [Supabase CLI](https://supab
    ```bash
    supabase secrets set TELEGRAM_BOT_TOKEN=123456:ABC... \
      TELEGRAM_WEBHOOK_SECRET=make-up-a-long-secret \
-     DB_WEBHOOK_SECRET=make-up-another-secret \
      MINI_APP_URL=https://zak.vercel.app
    ```
 
@@ -70,7 +93,7 @@ You need: a Supabase project, a Vercel account, the [Supabase CLI](https://supab
 6. **Turn on order alerts:** Supabase dashboard → **Database → Webhooks → Create a new hook**
    - Table: `orders`, Events: **Insert**
    - Type: **Supabase Edge Functions** → `notify-order`
-   - HTTP header: `x-zak-webhook-secret` = your `DB_WEBHOOK_SECRET`
+   - Turn on **Add auth header with service key**
 
 7. **Mini app:**
    - In `index.html`, inside `<head>`, add `<script src="https://telegram.org/js/telegram-web-app.js"></script>` before your app's script.

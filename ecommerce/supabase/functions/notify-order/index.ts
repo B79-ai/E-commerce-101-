@@ -1,6 +1,6 @@
 // Sends the merchant a Telegram alert when a new order is saved.
 // It is called by a Supabase Database Webhook on INSERT into public.orders
-// (setup steps in README.md). Deploy:
+// (setup steps in README.md; turn on "Add auth header with service key"). Deploy:
 //   supabase functions deploy notify-order --no-verify-jwt
 //
 // Note: create the order and its order_items first, then the alert reads both.
@@ -13,7 +13,12 @@ import { db } from "../_shared/supabase.ts";
 import { tg } from "../_shared/telegram.ts";
 
 Deno.serve(async (req) => {
-  if (req.headers.get("x-zak-webhook-secret") !== config.dbWebhookSecret()) {
+  // Accept either our own secret header or the service role key that Supabase
+  // adds to "Supabase Edge Functions" webhooks.
+  const secret = config.dbWebhookSecret();
+  const bySecret = secret !== null && req.headers.get("x-zak-webhook-secret") === secret;
+  const byServiceKey = req.headers.get("authorization") === `Bearer ${config.serviceRoleKey()}`;
+  if (!bySecret && !byServiceKey) {
     return new Response("Forbidden", { status: 403 });
   }
 

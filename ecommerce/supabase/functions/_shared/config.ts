@@ -10,10 +10,13 @@ function required(name: string): string {
 export const config = {
   botToken: () => required("TELEGRAM_BOT_TOKEN"),
   webhookSecret: () => required("TELEGRAM_WEBHOOK_SECRET"),
-  // Shared secret for the database webhook that calls notify-order.
-  dbWebhookSecret: () => required("DB_WEBHOOK_SECRET"),
-  // Public address of the mini app, e.g. https://zak.vercel.app
-  miniAppUrl: () => required("MINI_APP_URL"),
+  // Optional shared secret for the database webhook that calls notify-order.
+  // Without it, notify-order accepts the service role key (Supabase adds it
+  // when the webhook type is "Supabase Edge Functions").
+  dbWebhookSecret: () => Deno.env.get("DB_WEBHOOK_SECRET") ?? null,
+  // Public address of the mini app, e.g. https://zak.vercel.app.
+  // Optional: until the mini app is online, the bot works without the button.
+  miniAppUrl: () => Deno.env.get("MINI_APP_URL") || null,
   // Set automatically by Supabase inside Edge Functions.
   supabaseUrl: () => required("SUPABASE_URL"),
   serviceRoleKey: () => required("SUPABASE_SERVICE_ROLE_KEY"),

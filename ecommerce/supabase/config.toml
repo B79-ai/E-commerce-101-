@@ -1,0 +1,13 @@
+# Supabase CLI settings for ZAK. Only what differs from the defaults.
+project_id = "zak"
+
+# These functions check Telegram's signature or their own secret instead of a
+# Supabase login token, so the gateway must let requests through.
+[functions.telegram-bot]
+verify_jwt = false
+
+[functions.telegram-auth]
+verify_jwt = false
+
+[functions.notify-order]
+verify_jwt = false
