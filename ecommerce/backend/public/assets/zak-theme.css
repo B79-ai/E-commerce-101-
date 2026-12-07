@@ -1,0 +1,9 @@
+/* ZAK colours for the Telegram mini app. Orange fills carry navy text; orange text on white uses --zak-orange-text. */
+:root {
+  --zak-orange: #F26A1B;        /* buttons, highlights, icon background */
+  --zak-navy: #13233F;          /* text on orange, dark surfaces */
+  --zak-white: #FFFFFF;
+  --zak-orange-text: #C2410C;   /* links and labels on white (readable contrast) */
+  --zak-orange-hover: #9A3412;
+}
+.zak-button { background: var(--zak-orange); color: var(--zak-navy); border: none; font-weight: 700; }
