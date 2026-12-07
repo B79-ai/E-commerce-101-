@@ -25,7 +25,9 @@ New order in database ──► notify-order ──► Telegram message to the m
 | `supabase/migrations/` | Database tables: users, shops, products, orders, order_items, bot_sessions |
 | `supabase/functions/telegram-bot/` | The bot. Each feature is one file in `handlers/` |
 | `supabase/functions/telegram-auth/` | Mini app login |
-| `supabase/functions/notify-order/` | New-order alert to the merchant |
+| `supabase/functions/catalog/` | Product list for the mini app (published products, shop names, photo links) |
+| `supabase/functions/create-order/` | Checkout: checks stock, uses database prices, one order per shop, sends the merchant's alert |
+| `supabase/functions/notify-order/` | Optional alert for orders added outside the mini app |
 | `supabase/functions/_shared/` | Shared helpers (Telegram API, database, login check, order text) |
 | `web/src/telegram/` | Copy into your mini app: `useTelegram`, `useMainButton`, `useBackButton`, `callFunction`, `login` |
 | `scripts/set-webhook.sh` | Connects the bot to the function |
@@ -50,7 +52,7 @@ You only create the accounts and paste four values. GitHub does the rest.
    | `TELEGRAM_BOT_TOKEN` | the bot token |
 
 4. **Run it:** Actions tab → **ZAK deploy** → **Run workflow**. Leave the mini app address empty until your app is online. After about 2 minutes it shows ✅ and a link to your bot.
-5. **Order alerts (once, in Supabase):** Database → Webhooks → Create a new hook → table `orders`, event **Insert**, type **Supabase Edge Functions**, function `notify-order`, and turn on **Add auth header with service key**.
+5. **Order alerts** work automatically for orders placed in the mini app (through `create-order`). Nothing to switch on.
 
 Send `/start` to your bot, then `/sell`, then a product photo. When the mini app is online on Vercel, run **ZAK deploy** again with its address, and the bot gets an **Open ZAK** button.
 
@@ -90,10 +92,7 @@ You need: a Supabase project, a Vercel account, the [Supabase CLI](https://supab
    SUPABASE_PROJECT_REF=YOUR-PROJECT-REF ./scripts/set-webhook.sh
    ```
 
-6. **Turn on order alerts:** Supabase dashboard → **Database → Webhooks → Create a new hook**
-   - Table: `orders`, Events: **Insert**
-   - Type: **Supabase Edge Functions** → `notify-order`
-   - Turn on **Add auth header with service key**
+6. **Order alerts:** automatic for mini app orders. Only if you also add orders some other way (for example by hand in the Table editor), create a Database Webhook: table `orders`, event **Insert**, type **Supabase Edge Functions** → `notify-order`, with **Add auth header with service key** on. Don't turn this on otherwise, or merchants get every alert twice.
 
 7. **Mini app:**
    - In `index.html`, inside `<head>`, add `<script src="https://telegram.org/js/telegram-web-app.js"></script>` before your app's script.
@@ -106,7 +105,7 @@ You need: a Supabase project, a Vercel account, the [Supabase CLI](https://supab
 1. Send `/start` to your bot. You should see the welcome message and an **Open ZAK** button.
 2. Send `/sell` and type a shop name.
 3. Send a product photo, answer name, price (try `25,000` or `၂၅၀၀၀`) and stock, then tap **Publish**.
-4. In Supabase → Table editor, add a row to `orders` for your shop, then rows in `order_items`. The alert arrives in Telegram. Tap **Print label**.
+4. Open the mini app from the bot, add the product to the cart and check out. The alert arrives in Telegram. Tap **Print label**.
 5. Open the mini app from the bot. It should log you in with your Telegram name.
 
 Something wrong? Check the logs at Supabase → Edge Functions → (function) → Logs, then paste the error into Claude Code.

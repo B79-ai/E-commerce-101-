@@ -32,7 +32,7 @@ Sunrise Orange `#F26A1B` for main actions (navy text `#13233F` on it, never whit
 
 ## Planned next features (in this order)
 
-1. Customer cart + `create-order` function (prices from the database, then the order alert fires automatically).
+1. Customer cart screens in the mini app (server side is done: `catalog` lists products, `create-order` places orders via the `zak_place_order` SQL function and alerts the merchant; call them with `getProducts()` / `placeOrder()` from `src/telegram/api.ts`).
 2. Rider role: pickups list, scan, delivered/returned, COD collected.
 3. Wholesale (B2B): approved wholesale buyers, wholesale price, minimum quantity, price tiers.
 4. AI photo → name, description, category, SKU (hook point marked in `handlers/addProduct.ts`).

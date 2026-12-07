@@ -1,5 +1,5 @@
 import { db } from "./supabase.ts";
-import { esc, formatKs, kb, type Keyboard } from "./telegram.ts";
+import { esc, formatKs, kb, tg, type Keyboard } from "./telegram.ts";
 
 export type OrderWithItems = {
   id: string;
@@ -66,4 +66,16 @@ export function labelText(o: OrderWithItems): string {
     o.payment_method === "mmqr" ? "PAID (MMQR)" : `COD: ${formatKs(o.total_ks)}`,
     `ORDER: ${o.id}`,
   ].join("\n");
+}
+
+/** Sends the new-order alert to the shop owner's Telegram. */
+export async function sendOrderAlert(o: OrderWithItems): Promise<void> {
+  if (!o.shops) throw new Error("Order has no shop");
+  const { data: owner, error } = await db()
+    .from("users")
+    .select("telegram_id")
+    .eq("id", o.shops.owner_id)
+    .single();
+  if (error || !owner) throw new Error("Shop owner not found");
+  await tg.sendMessage(owner.telegram_id, orderAlertText(o), orderButtons(o));
 }

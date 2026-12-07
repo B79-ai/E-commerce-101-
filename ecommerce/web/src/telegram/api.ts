@@ -35,3 +35,36 @@ export type ZakSession = {
 export function login(): Promise<ZakSession> {
   return callFunction<ZakSession>("telegram-auth");
 }
+
+export type Product = {
+  id: string;
+  name: string;
+  description: string | null;
+  price_ks: number;
+  stock: number;
+  photo_url: string | null;
+  shop: { id: string; name: string } | null;
+};
+
+/** Published products, newest first. Optional search text or shop. */
+export async function getProducts(filter: { q?: string; shop_id?: string; product_id?: string } = {}): Promise<Product[]> {
+  const { products } = await callFunction<{ products: Product[] }>("catalog", filter);
+  return products;
+}
+
+export type PlacedOrder = { id: string; number: number; total_ks: number; shop: string };
+
+/**
+ * Checkout. Send only product ids and quantities: the server looks up prices,
+ * checks stock, makes one order per shop and alerts each merchant in Telegram.
+ */
+export async function placeOrder(input: {
+  items: { product_id: string; qty: number }[];
+  customer_name: string;
+  customer_phone: string;
+  township: string;
+  payment_method: "cod" | "mmqr";
+}): Promise<PlacedOrder[]> {
+  const { orders } = await callFunction<{ orders: PlacedOrder[] }>("create-order", input);
+  return orders;
+}

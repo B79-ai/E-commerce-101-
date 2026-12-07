@@ -1,5 +1,5 @@
-// Sends the merchant a Telegram alert when a new order is saved.
-// It is called by a Supabase Database Webhook on INSERT into public.orders
+// Sends the merchant a Telegram alert for orders created OUTSIDE the mini app
+// (orders from create-order are alerted automatically). Optional: it is called by a Supabase Database Webhook on INSERT into public.orders
 // (setup steps in README.md; turn on "Add auth header with service key"). Deploy:
 //   supabase functions deploy notify-order --no-verify-jwt
 //
@@ -8,9 +8,7 @@
 // (POST {"record": {"id": "<order id>"}} with the same secret header).
 
 import { config } from "../_shared/config.ts";
-import { loadOrder, orderAlertText, orderButtons } from "../_shared/orders.ts";
-import { db } from "../_shared/supabase.ts";
-import { tg } from "../_shared/telegram.ts";
+import { loadOrder, sendOrderAlert } from "../_shared/orders.ts";
 
 Deno.serve(async (req) => {
   // Accept either our own secret header or the service role key that Supabase
@@ -34,13 +32,6 @@ Deno.serve(async (req) => {
   }
   if (!order?.shops) return new Response("Order not found", { status: 404 });
 
-  const { data: owner } = await db()
-    .from("users")
-    .select("telegram_id")
-    .eq("id", order.shops.owner_id)
-    .single();
-  if (!owner) return new Response("Shop owner not found", { status: 404 });
-
-  await tg.sendMessage(owner.telegram_id, orderAlertText(order), orderButtons(order));
+  await sendOrderAlert(order);
   return new Response("sent");
 });
