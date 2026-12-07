@@ -66,7 +66,7 @@ export function merchantRouter({ pool, cipher }) {
   }));
 
   // ───────────── Shop ─────────────
-  r.get('/shop', ah(async (req, res) => {
+  r.get('/shop', need('shop_settings', 'view'), ah(async (req, res) => {
     res.json({ shop: publicMerchant(await loadMerchant(pool, req)) });
   }));
 
@@ -157,13 +157,13 @@ export function merchantRouter({ pool, cipher }) {
   }));
 
   // ───────────── Products ─────────────
-  r.get('/products', ah(async (req, res) => {
+  r.get('/products', need('products', 'view'), ah(async (req, res) => {
     const m = await loadMerchant(pool, req);
     const { rows } = await pool.query('SELECT * FROM products WHERE merchant_id = $1 ORDER BY created_at DESC', [m.id]);
     res.json({ products: rows });
   }));
 
-  r.post('/products', ah(async (req, res) => {
+  r.post('/products', need('products', 'edit'), ah(async (req, res) => {
     const b = req.body || {};
     const m = await loadMerchant(pool, req);
     const name = str(b, 'name', { required: true, max: 200 });
@@ -210,7 +210,7 @@ export function merchantRouter({ pool, cipher }) {
     res.status(201).json({ product });
   }));
 
-  r.patch('/products/:id', ah(async (req, res) => {
+  r.patch('/products/:id', need('products', 'edit'), ah(async (req, res) => {
     const b = req.body || {};
     const m = await loadMerchant(pool, req);
     const productId = paramId(req.params.id);
@@ -238,7 +238,7 @@ export function merchantRouter({ pool, cipher }) {
   }));
 
   // ───────────── Orders (with the customer's comment) ─────────────
-  r.get('/orders', ah(async (req, res) => {
+  r.get('/orders', need('orders', 'view'), ah(async (req, res) => {
     const m = await loadMerchant(pool, req);
     const status = oneOf(req.query, 'status',
       ['placed', 'confirmed', 'out_for_delivery', 'delivered', 'cancelled', 'returned']);
@@ -255,7 +255,7 @@ export function merchantRouter({ pool, cipher }) {
     res.json({ orders: rows });
   }));
 
-  r.post('/orders/:id/status', ah(async (req, res) => {
+  r.post('/orders/:id/status', need('orders', 'edit'), ah(async (req, res) => {
     const orderId = paramId(req.params.id);
     const next = oneOf(req.body, 'status', ['confirmed', 'cancelled'], { required: true });
     const order = await withTx(pool, async (c) => {
@@ -282,7 +282,7 @@ export function merchantRouter({ pool, cipher }) {
   }));
 
   // ───────────── Deliveries ─────────────
-  r.post('/deliveries', ah(async (req, res) => {
+  r.post('/deliveries', need('deliveries', 'edit'), ah(async (req, res) => {
     const b = req.body || {};
     const orderId = id(b, 'order_id');
     const parcels = int(b, 'parcel_count', { min: 1, max: 50, def: 1 });
@@ -332,7 +332,7 @@ export function merchantRouter({ pool, cipher }) {
     res.status(201).json({ delivery });
   }));
 
-  r.get('/deliveries', ah(async (req, res) => {
+  r.get('/deliveries', need('deliveries', 'view'), ah(async (req, res) => {
     const m = await loadMerchant(pool, req);
     const filter = oneOf(req.query, 'filter', ['active', 'done', 'all'], { def: 'all' });
     const { rows } = await pool.query(
@@ -350,7 +350,7 @@ export function merchantRouter({ pool, cipher }) {
     res.json({ deliveries: rows });
   }));
 
-  r.get('/deliveries/:id', ah(async (req, res) => {
+  r.get('/deliveries/:id', need('deliveries', 'view'), ah(async (req, res) => {
     const m = await loadMerchant(pool, req);
     const deliveryId = paramId(req.params.id);
     const { rows: [d] } = await pool.query(
@@ -366,7 +366,7 @@ export function merchantRouter({ pool, cipher }) {
     res.json({ delivery: d, history: events, comments });
   }));
 
-  r.post('/deliveries/:id/comments', ah(async (req, res) => {
+  r.post('/deliveries/:id/comments', need('deliveries', 'edit'), ah(async (req, res) => {
     const m = await loadMerchant(pool, req);
     const deliveryId = paramId(req.params.id);
     const body = str(req.body, 'body', { required: true, max: 1000 });
@@ -380,7 +380,7 @@ export function merchantRouter({ pool, cipher }) {
   }));
 
   // ───────────── Returns from customers ─────────────
-  r.get('/returns', ah(async (req, res) => {
+  r.get('/returns', need('returns', 'view'), ah(async (req, res) => {
     const m = await loadMerchant(pool, req);
     const status = oneOf(req.query, 'status', ['requested', 'approved', 'rejected', 'refunded']);
     const { rows } = await pool.query(
@@ -392,7 +392,7 @@ export function merchantRouter({ pool, cipher }) {
     res.json({ returns: rows });
   }));
 
-  r.post('/returns/:id/decision', ah(async (req, res) => {
+  r.post('/returns/:id/decision', need('returns', 'edit'), ah(async (req, res) => {
     const returnId = paramId(req.params.id);
     const decision = oneOf(req.body, 'decision', ['approve', 'reject'], { required: true });
     const restock = bool(req.body, 'restock');
@@ -406,7 +406,7 @@ export function merchantRouter({ pool, cipher }) {
     res.json({ return: rt });
   }));
 
-  r.post('/returns/:id/refund', ah(async (req, res) => {
+  r.post('/returns/:id/refund', need('returns', 'edit'), ah(async (req, res) => {
     const returnId = paramId(req.params.id);
     const rt = await withTx(pool, async (c) => {
       await actAs(c, req.account?.id);   // named on the transaction timeline
@@ -415,6 +415,10 @@ export function merchantRouter({ pool, cipher }) {
         `UPDATE returns SET status = 'refunded', refunded_at = now()
           WHERE id = $1 AND merchant_id = $2 AND status = 'approved' RETURNING *`, [returnId, m.id]);
       if (!x) throw conflict('Only approved returns can be refunded');
+      // Staff can only refund up to their role's limit; bigger refunds need the owner.
+      if (!req.ctx.isOwner && Number(x.refund_cents ?? 0) > Number(req.ctx.refundLimitCents ?? 0)) {
+        throw forbidden(`Refunds above ${Number(req.ctx.refundLimitCents ?? 0).toLocaleString('en-US')} Ks need the shop owner`);
+      }
       if (x.restock) {
         if (x.order_item_id) {
           await stockReason(c, 'returned', { accountId: req.account.id });
@@ -432,7 +436,7 @@ export function merchantRouter({ pool, cipher }) {
   }));
 
   // ───────────── Cash / parcel handbacks from delivery partners ─────────────
-  r.get('/handbacks', ah(async (req, res) => {
+  r.get('/handbacks', need('handback', 'view'), ah(async (req, res) => {
     const m = await loadMerchant(pool, req);
     const { rows } = await pool.query(
       `SELECT h.*, a.full_name AS delivery_partner_name,
@@ -446,7 +450,7 @@ export function merchantRouter({ pool, cipher }) {
   }));
 
   // Merchant counts the cash and parcels and confirms → the report is sent to both sides.
-  r.post('/handbacks/:id/confirm', ah(async (req, res) => {
+  r.post('/handbacks/:id/confirm', need('handback', 'edit'), ah(async (req, res) => {
     const handbackId = paramId(req.params.id);
     const received = int(req.body, 'cash_received_cents', { required: true, min: 0, max: 100_000_000 });
     const note = str(req.body, 'note', { max: 1000 });
@@ -489,7 +493,7 @@ export function merchantRouter({ pool, cipher }) {
   }));
 
   // ───────────── End-of-day report ─────────────
-  r.get('/reports/daily', ah(async (req, res) => {
+  r.get('/reports/daily', need('reports', 'view'), ah(async (req, res) => {
     const m = await loadMerchant(pool, req);
     const tz = m.timezone;
     const day = date(req.query, 'date')
