@@ -2,7 +2,7 @@
 
 ZAK is a Telegram-first marketplace for Myanmar: merchants sell through a Telegram mini app and a seller bot, couriers deliver, and payments (COD or MMQR) go straight to the merchant.
 
-This folder holds the **serverless Telegram kit** and the **ZAK brand kit** (`brand/`). Run every command below from this `ecommerce/` folder.
+This folder holds the **serverless Telegram kit** and the **ZAK brand kit** (`brand/`). Run every command below from this `zak/` folder. The backend (Node.js + PostgreSQL) is in `backend/`.
 
 > This repository is **public**. Never commit the bot token, Supabase keys or any secret. They go only in Supabase and Vercel settings (see `.env.example`).
 
