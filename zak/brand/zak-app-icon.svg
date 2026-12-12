@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="ZAK app icon">
+  <rect width="512" height="512" fill="#F26A1B"/>
+  <g transform="translate(54 56) scale(2)">
+    <polygon points="78,40 110,40 74,160 42,160" fill="#13233F"/>
+    <polygon points="128,40 160,40 124,160 92,160" fill="#FFFFFF"/>
+  </g>
+</svg>
