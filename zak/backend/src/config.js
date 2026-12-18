@@ -15,6 +15,9 @@ export function loadConfig(env = process.env) {
     appName: env.APP_NAME || 'Zak',   // shown on printed reports and messages
     reportTimezone: env.REPORT_TIMEZONE || 'Asia/Yangon',   // days in the Master Dashboard sales figures
     publicBaseUrl: env.PUBLIC_BASE_URL || '',   // e.g. https://api.example.com — used in the QR on printed reports
+    miniAppUrl: env.MINI_APP_URL || '',            // e.g. https://zak.vercel.app — "Open Zak" button in bot messages
+    telegramWebhookSecret: env.TELEGRAM_WEBHOOK_SECRET || '', // optional; derived from the bot token when empty
+    notifierIntervalMs: Number(env.NOTIFIER_INTERVAL_MS ?? 5000), // how often queued bot messages are sent; 0 = off
     production: env.NODE_ENV === 'production',
   };
   const missing = ['databaseUrl', 'botToken', 'dataEncryptionKey'].filter((k) => !config[k]);

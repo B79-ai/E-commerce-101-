@@ -15,15 +15,18 @@ import { merchantInventoryRouter } from './routes/inventory.js';
 import { adminLiveRouter } from './routes/adminLive.js';
 import { customerTakeawayRouter, merchantTakeawayRouter } from './routes/takeaway.js';
 import { merchantTransactionsRouter } from './routes/transactions.js';
+import { telegramWebhookRouter, telegramLinkRouter } from './routes/telegram.js';
+import { makeTelegram } from './telegram.js';
 
 /**
  * @param {object} deps
  * @param {import('pg').Pool} deps.pool
  * @param {object} deps.config  see src/config.js
  * @param {(msg: {phone: string, code: string, accountId: number}) => Promise<void>} deps.sendOtp
+ * @param {ReturnType<typeof makeTelegram>} [deps.telegram]  Bot API client (tests pass a fake)
  */
-export function createApp({ pool, config, sendOtp }) {
-  const ctx = { pool, config, sendOtp, cipher: makeCipher(config.dataEncryptionKey) };
+export function createApp({ pool, config, sendOtp, telegram = makeTelegram(config.botToken) }) {
+  const ctx = { pool, config, sendOtp, telegram, cipher: makeCipher(config.dataEncryptionKey) };
   const app = express();
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', 1);
@@ -70,6 +73,8 @@ export function createApp({ pool, config, sendOtp }) {
     res.json({ delivery, events });
   }));
 
+  app.use('/telegram/webhook', telegramWebhookRouter(ctx));     // the bot: Telegram calls this
+  app.use('/api/accounts/telegram', telegramLinkRouter(ctx));    // connect a merchant / delivery account to Telegram
   app.use('/api/accounts', accountsRouter(ctx));
   app.use('/api/merchant/tables', merchantTablesRouter(ctx));   // café & restaurant tables + QR codes
   app.use('/api/merchant/inventory', merchantInventoryRouter(ctx)); // stock control, turnover, ranking

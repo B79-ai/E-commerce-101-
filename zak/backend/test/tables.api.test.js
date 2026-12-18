@@ -40,7 +40,7 @@ test('merchant adds tables; each gets its own QR code and link; names are unique
   S.t7 = ok(await t.call('POST', '/api/merchant/tables', { token: S.owner, body: { label: 'T7', area: 'Outdoor', seats: 6 } }), 201).table;
   assert.match(S.t5.qr_code, /^[A-Za-z0-9_-]{12}$/);
   assert.notEqual(S.t5.qr_code, S.t7.qr_code);
-  assert.equal(S.t5.qr_link, `https://t.me/your_bot?startapp=tbl_${S.t5.qr_code}`);
+  assert.equal(S.t5.qr_link, `https://t.me/zak_test_bot?startapp=tbl_${S.t5.qr_code}`);
   assert.equal(S.t5.qr_token_hash, undefined, 'hash is not sent');
   assert.equal((await t.call('POST', '/api/merchant/tables', { token: S.owner, body: { label: 'T5' } })).status, 409);
   assert.equal((await t.call('POST', '/api/merchant/tables', { token: S.waiter, body: { label: 'T9' } })).status, 403, 'waiter cannot change set-up');

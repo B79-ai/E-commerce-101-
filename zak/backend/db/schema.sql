@@ -2091,3 +2091,23 @@ BEGIN
 END $$;
 DROP TRIGGER IF EXISTS notifications_lang ON notifications;
 CREATE TRIGGER notifications_lang BEFORE INSERT ON notifications FOR EACH ROW EXECUTE FUNCTION notifications_lang();
+
+-- ═════════════════════════════════════════════════════════════════════════════
+-- Telegram bot: delivering the notifications outbox, and linking merchant /
+-- delivery accounts to their Telegram so they receive it.
+-- ═════════════════════════════════════════════════════════════════════════════
+-- Delivery bookkeeping for the bot worker (src/notifier.js). A row stays unsent
+-- (sent_at IS NULL) when it could not be delivered; last_error says why.
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS last_error TEXT;
+
+-- One-time codes for t.me/<bot>?start=link_<code>. Only the hash is stored; a code
+-- works once and for 15 minutes, and connects accounts.telegram_user_id.
+CREATE TABLE IF NOT EXISTS telegram_link_codes (
+  code_hash   TEXT PRIMARY KEY,
+  account_id  BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  used_at     TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS telegram_link_codes_account ON telegram_link_codes (account_id);

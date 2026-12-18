@@ -27,10 +27,12 @@ export async function startApp() {
     dataEncryptionKey: crypto.randomBytes(32).toString('base64'),
     adminToken: 'admin-token-for-tests-0123456789', uploadDir, sessionTtlDays: 30,
     allowedOrigins: [], trustProxy: false, smsWebhookUrl: '', production: false,
+    botUsername: 'zak_test_bot', miniAppUrl: 'https://mini.example', telegramWebhookSecret: '',
   };
   const otps = [];
   const pool = createPool(TEST_DB);
-  const app = createApp({ pool, config, sendOtp: async (m) => { otps.push(m); } });
+  const telegram = fakeTelegram();
+  const app = createApp({ pool, config, sendOtp: async (m) => { otps.push(m); }, telegram });
   const server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -54,7 +56,23 @@ export async function startApp() {
     await pool.end();
     await fs.rm(uploadDir, { recursive: true, force: true });
   }
-  return { call, otps, pool, config, close, base };
+  return { call, otps, pool, config, close, base, telegram };
+}
+
+/** Records bot messages instead of calling Telegram. Set `failNext` to an Error to make the next send fail. */
+export function fakeTelegram() {
+  const sent = [];
+  const fake = {
+    sent,
+    failNext: null,
+    async sendMessage(chatId, text, extra = {}) {
+      if (fake.failNext) { const e = fake.failNext; fake.failNext = null; throw e; }
+      sent.push({ chatId, text, extra });
+      return { message_id: sent.length };
+    },
+    async call() { return true; },
+  };
+  return fake;
 }
 
 /** Build Telegram Mini App initData signed with the test bot token. */
