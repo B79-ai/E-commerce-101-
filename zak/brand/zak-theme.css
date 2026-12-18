@@ -1,0 +1,65 @@
+/* ZAK brand tokens: Sunrise Orange + numerology system (10 → 1, 11) */
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&display=swap');
+
+:root {
+  /* Colors: 70% warm white, 20% navy, 10% orange */
+  --zak-bg: #FFFAF5;
+  --zak-surface: #FFFFFF;
+  --zak-navy: #13233F;
+  --zak-orange: #F26A1B;
+  --zak-orange-text: #B8460C;
+  --zak-peach: #FFF0E4;
+  --zak-line: #E8DCCF;
+  --zak-muted: #3D4659;
+
+  /* Fonts */
+  --zak-font-heading: 'Space Grotesk', Inter, sans-serif;
+  --zak-font-body: Inter, system-ui, sans-serif;
+
+  /* Type sizes: digits add up to 10 → 1, plus master number 11 */
+  --zak-text-hero: 55px;
+  --zak-text-banner: 37px;
+  --zak-text-title: 28px;
+  --zak-text-body: 19px;
+  --zak-text-label: 11px;
+
+  /* Spacing: base 10 */
+  --zak-space-1: 10px;
+  --zak-space-2: 20px;
+  --zak-space-4: 40px;
+  --zak-space-8: 80px;
+
+  --zak-radius: 10px;
+  --zak-button-height: 46px;
+  --zak-page-max: 1180px;
+}
+
+body {
+  margin: 0;
+  background: var(--zak-bg);
+  color: var(--zak-navy);
+  font-family: var(--zak-font-body);
+  font-size: var(--zak-text-body);
+}
+
+.zak-button {
+  height: var(--zak-button-height);
+  padding: 0 28px;
+  border: 0;
+  border-radius: var(--zak-radius);
+  background: var(--zak-orange);
+  color: var(--zak-navy); /* navy, not white: white on this orange is hard to read */
+  font: 700 var(--zak-text-body) var(--zak-font-body);
+  cursor: pointer;
+}
+
+.zak-button--secondary {
+  background: var(--zak-surface);
+  border: 1px solid var(--zak-navy);
+  font-weight: 600;
+}
+
+.zak-price {
+  color: var(--zak-orange-text);
+  font-weight: 700;
+}

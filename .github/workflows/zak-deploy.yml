@@ -1,0 +1,90 @@
+# One-click setup for ZAK's serverless Telegram backend.
+# Creates the database tables, saves the secrets in Supabase, deploys the
+# functions and connects your Telegram bot. Safe to run again after changes.
+#
+# Before the first run, add these in GitHub → Settings → Secrets and variables → Actions:
+#   SUPABASE_ACCESS_TOKEN  – supabase.com → Account → Access Tokens → Generate
+#   SUPABASE_PROJECT_REF   – the id in your project's address: supabase.com/dashboard/project/<this>
+#   SUPABASE_DB_PASSWORD   – the database password you chose when creating the project
+#   TELEGRAM_BOT_TOKEN     – from @BotFather after /newbot
+# Then: Actions → "ZAK deploy" → Run workflow.
+
+name: ZAK deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      mini_app_url:
+        description: "Mini app address, if it's online already (e.g. https://zak.vercel.app). Leave empty for now if not."
+        required: false
+        default: ""
+
+concurrency: zak-deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: zak
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      MINI_APP_URL: ${{ inputs.mini_app_url || vars.MINI_APP_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the four GitHub secrets are set
+        run: |
+          missing=0
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD PROJECT_REF BOT_TOKEN; do
+            if [ -z "${!v}" ]; then echo "::error::Missing GitHub secret for $v (see the top of zak-deploy.yml)"; missing=1; fi
+          done
+          exit $missing
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Connect to your Supabase project
+        run: supabase link --project-ref "$PROJECT_REF"
+
+      - name: Create the database tables
+        run: supabase db push
+
+      - name: Save the bot secrets in Supabase
+        run: |
+          # The webhook secret is derived from the bot token, so it stays the same on every run.
+          WEBHOOK_SECRET=$(printf 'zak-webhook:%s' "$BOT_TOKEN" | sha256sum | cut -c1-64)
+          echo "::add-mask::$WEBHOOK_SECRET"
+          echo "WEBHOOK_SECRET=$WEBHOOK_SECRET" >> "$GITHUB_ENV"
+          args=(TELEGRAM_BOT_TOKEN="$BOT_TOKEN" TELEGRAM_WEBHOOK_SECRET="$WEBHOOK_SECRET")
+          if [ -n "$MINI_APP_URL" ]; then args+=(MINI_APP_URL="$MINI_APP_URL"); fi
+          supabase secrets set --project-ref "$PROJECT_REF" "${args[@]}"
+
+      - name: Deploy the functions (bot, login, order alerts)
+        run: supabase functions deploy --project-ref "$PROJECT_REF" --no-verify-jwt
+
+      - name: Connect the Telegram bot
+        run: |
+          api="https://api.telegram.org/bot${BOT_TOKEN}"
+          curl -sS "$api/setWebhook" \
+            --data-urlencode "url=https://${PROJECT_REF}.supabase.co/functions/v1/telegram-bot" \
+            --data-urlencode "secret_token=${WEBHOOK_SECRET}" \
+            --data-urlencode 'allowed_updates=["message","callback_query"]' > /tmp/webhook.json
+          grep -q '"ok":true' /tmp/webhook.json || { echo "::error::Telegram refused the webhook"; cat /tmp/webhook.json; exit 1; }
+
+          curl -sS "$api/setMyCommands" \
+            --data-urlencode 'commands=[{"command":"start","description":"Menu"},{"command":"sell","description":"Open your shop"}]' > /dev/null
+
+          if [ -n "$MINI_APP_URL" ]; then
+            curl -sS "$api/setChatMenuButton" \
+              --data-urlencode "menu_button={\"type\":\"web_app\",\"text\":\"Open ZAK\",\"web_app\":{\"url\":\"${MINI_APP_URL}\"}}" > /dev/null
+          fi
+
+          name=$(curl -sS "$api/getMe" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["username"])')
+          echo "## ✅ ZAK is live" >> "$GITHUB_STEP_SUMMARY"
+          echo "Open https://t.me/${name} in Telegram and send /start." >> "$GITHUB_STEP_SUMMARY"
+          echo "Bot connected: https://t.me/${name}"

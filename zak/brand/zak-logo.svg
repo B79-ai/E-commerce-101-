@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 140" width="400" height="140" role="img" aria-label="ZAK">
+  <!-- Wordmark font: Space Grotesk Bold (Google Fonts). Load it on the page, or convert the text to outlines in Figma. -->
+  <g transform="translate(-42 -30)">
+    <polygon points="78,40 110,40 74,160 42,160" fill="#13233F"/>
+    <polygon points="128,40 160,40 124,160 92,160" fill="#F26A1B"/>
+  </g>
+  <text x="132" y="118" font-family="'Space Grotesk', Inter, sans-serif" font-weight="700" font-size="150" letter-spacing="-4" fill="#13233F">zak</text>
+</svg>
