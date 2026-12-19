@@ -15,6 +15,7 @@ import { merchantInventoryRouter } from './routes/inventory.js';
 import { adminLiveRouter } from './routes/adminLive.js';
 import { customerTakeawayRouter, merchantTakeawayRouter } from './routes/takeaway.js';
 import { merchantTransactionsRouter } from './routes/transactions.js';
+import { merchantWalkInRouter } from './routes/walkIn.js';
 import { telegramWebhookRouter, telegramLinkRouter } from './routes/telegram.js';
 import { makeTelegram } from './telegram.js';
 
@@ -80,6 +81,7 @@ export function createApp({ pool, config, sendOtp, telegram = makeTelegram(confi
   app.use('/api/merchant/inventory', merchantInventoryRouter(ctx)); // stock control, turnover, ranking
   app.use('/api/merchant/takeaway', merchantTakeawayRouter(ctx));   // café takeaway queue
   app.use('/api/merchant/transactions', merchantTransactionsRouter(ctx)); // history timeline: ongoing → processing → done
+  app.use('/api/merchant/walk-in', merchantWalkInRouter(ctx));  // sales in the shop, by phone, at markets
   app.use('/api/merchant', merchantRouter(ctx));
   app.use('/api/delivery', deliveryRouter(ctx));
   app.use('/api/admin/reports', adminReportsRouter(ctx));        // transaction reports for authorities
