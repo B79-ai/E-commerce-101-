@@ -18,6 +18,8 @@ import { merchantTransactionsRouter } from './routes/transactions.js';
 import { merchantWalkInRouter } from './routes/walkIn.js';
 import { telegramWebhookRouter, telegramLinkRouter } from './routes/telegram.js';
 import { makeTelegram } from './telegram.js';
+import { makeSmsSender } from './otpSender.js';
+import { merchantTeamRouter, teamInviteRouter } from './routes/team.js';
 
 /**
  * @param {object} deps
@@ -25,9 +27,10 @@ import { makeTelegram } from './telegram.js';
  * @param {object} deps.config  see src/config.js
  * @param {(msg: {phone: string, code: string, accountId: number}) => Promise<void>} deps.sendOtp
  * @param {ReturnType<typeof makeTelegram>} [deps.telegram]  Bot API client (tests pass a fake)
+ * @param {(msg: {phone: string, message: string}) => Promise<void>} [deps.sendSms]  text messages (team invites)
  */
-export function createApp({ pool, config, sendOtp, telegram = makeTelegram(config.botToken) }) {
-  const ctx = { pool, config, sendOtp, telegram, cipher: makeCipher(config.dataEncryptionKey) };
+export function createApp({ pool, config, sendOtp, telegram = makeTelegram(config.botToken), sendSms = makeSmsSender(config) }) {
+  const ctx = { pool, config, sendOtp, sendSms, telegram, cipher: makeCipher(config.dataEncryptionKey) };
   const app = express();
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', 1);
@@ -82,6 +85,8 @@ export function createApp({ pool, config, sendOtp, telegram = makeTelegram(confi
   app.use('/api/merchant/takeaway', merchantTakeawayRouter(ctx));   // café takeaway queue
   app.use('/api/merchant/transactions', merchantTransactionsRouter(ctx)); // history timeline: ongoing → processing → done
   app.use('/api/merchant/walk-in', merchantWalkInRouter(ctx));  // sales in the shop, by phone, at markets
+  app.use('/api/merchant/team', merchantTeamRouter(ctx));      // owner: sub-accounts, invites, roles
+  app.use('/api/team/invite', teamInviteRouter(ctx));           // the person invited: see the invite, set a password
   app.use('/api/merchant', merchantRouter(ctx));
   app.use('/api/delivery', deliveryRouter(ctx));
   app.use('/api/admin/reports', adminReportsRouter(ctx));        // transaction reports for authorities

@@ -15,6 +15,7 @@ import { accountAuth } from '../auth.js';
 import { normLang } from '../i18n.js';
 import { sha256, randomToken } from '../security.js';
 import { isFromTelegram, openAppMarkup } from '../telegram.js';
+import { inviteForTelegram } from './team.js';
 
 const LINK_TTL_MIN = 15;
 
@@ -34,6 +35,14 @@ const TEXT = {
   taken: {
     en: () => 'This Telegram account is already connected to another Zak account. Disconnect it there first.',
     my: () => 'ဤ Telegram အကောင့်ကို အခြား Zak အကောင့်နှင့် ချိတ်ထားပြီးပါပြီ။ ထိုအကောင့်တွင် အရင်ဖြုတ်ပါ။',
+  },
+  invited: {
+    en: (name, shop, role) => `Hi ${name}! ${shop} invited you to its team on Zak as ${role}.\nTap the button to set your password and start.`,
+    my: (name, shop, role) => `မင်္ဂလာပါ ${name}! ${shop} က သင့်ကို Zak တွင် ${role} အဖြစ် အဖွဲ့ဝင်ရန် ဖိတ်ခေါ်ထားပါသည်။\nစကားဝှက်သတ်မှတ်ပြီး စတင်ရန် ခလုတ်ကို နှိပ်ပါ။`,
+  },
+  inviteExpired: {
+    en: () => 'This team invite has expired or was already used. Ask the shop owner for a new one.',
+    my: () => 'ဤအဖွဲ့ဝင်ဖိတ်ကြားချက် သက်တမ်းကုန်သွားပြီ သို့မဟုတ် သုံးပြီးသား ဖြစ်ပါသည်။ ဆိုင်ပိုင်ရှင်ထံ အသစ်တောင်းပါ။',
   },
   help: {
     en: () => 'Use the button below to open Zak. Alerts about your orders arrive in this chat.',
@@ -87,6 +96,19 @@ export function telegramWebhookRouter({ pool, config, telegram }) {
         const l = out.account?.language ?? lang;
         if (out.status === 'linked') await reply(say('linked', l, out.account.full_name), openAppMarkup(config, l));
         else await reply(say(out.status, lang));
+      } else if (/^\/start(@\w+)?$/i.test(command) && param.startsWith('join_')) {
+        // A team invite: connect their Telegram (so alerts reach them) and open the "set your password" page.
+        const token = param.slice('join_'.length);
+        const inv = await inviteForTelegram(pool, token, from.id);
+        if (inv && config.miniAppUrl) {
+          const url = `${config.miniAppUrl}${config.miniAppUrl.includes('?') ? '&' : '?'}join=${encodeURIComponent(token)}`;
+          await reply(say('invited', lang, name, inv.shop, inv.role),
+            { inline_keyboard: [[{ text: lang === 'my' ? 'စကားဝှက် သတ်မှတ်ပါ' : 'Set my password', web_app: { url } }]] });
+        } else if (inv) {
+          await reply(say('invited', lang, name, inv.shop, inv.role));
+        } else {
+          await reply(say('inviteExpired', lang));
+        }
       } else if (/^\/start(@\w+)?$/i.test(command)) {
         await reply(say('welcome', lang, name), openAppMarkup(config, lang));
       } else {
