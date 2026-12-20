@@ -30,9 +30,10 @@ export async function startApp() {
     botUsername: 'zak_test_bot', miniAppUrl: 'https://mini.example', telegramWebhookSecret: '',
   };
   const otps = [];
+  const sms = [];
   const pool = createPool(TEST_DB);
   const telegram = fakeTelegram();
-  const app = createApp({ pool, config, sendOtp: async (m) => { otps.push(m); }, telegram });
+  const app = createApp({ pool, config, sendOtp: async (m) => { otps.push(m); }, sendSms: async (m) => { sms.push(m); }, telegram });
   const server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -56,7 +57,7 @@ export async function startApp() {
     await pool.end();
     await fs.rm(uploadDir, { recursive: true, force: true });
   }
-  return { call, otps, pool, config, close, base, telegram };
+  return { call, otps, sms, pool, config, close, base, telegram };
 }
 
 /** Records bot messages instead of calling Telegram. Set `failNext` to an Error to make the next send fail. */
