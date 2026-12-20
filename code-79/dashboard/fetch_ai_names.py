@@ -51,7 +51,7 @@ def history(t):
     bars, end = {}, today
     for _ in range(YEARS):
         start = end - datetime.timedelta(days=365)
-        h = get('/v1/securities/%s/history' % t, interval='1d', start=start.isoformat(), end=end.isoformat())
+        h = get('/v1/securities/%s/history' % t, interval='1d', start=start.isoformat(), end=end.isoformat(), limit=400)
         rows = (h or {}).get('data', [])
         for b in rows:
             bars[b['date']] = b
